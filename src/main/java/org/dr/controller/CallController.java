@@ -2,14 +2,17 @@ package org.dr.controller;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-
 import org.dr.dto.request.AcceptCallRequest;
+import org.dr.dto.response.*;
 import org.dr.model.CallSession;
+import org.dr.model.GroupCallSession;
 import org.dr.model.User;
 import org.dr.repository.CallSessionRepository;
-import org.dr.service.CallSessionRegistry;
-import org.dr.service.CallSessionService;
+import org.dr.repository.ConversationMemberRepository;
+import org.dr.repository.GroupCallSessionRepository;
+import org.dr.service.CallPolicyService;
 import org.dr.service.PresenceService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
@@ -18,6 +21,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -28,172 +32,285 @@ import java.util.Optional;
 @Slf4j
 public class CallController {
 
-	private final CallSessionService callSessionService;
-	private final CallSessionRepository callSessionRepository;
-	private final CallSessionRegistry callSessionRegistry;
-	private final PresenceService presenceService;
-	private final SimpMessagingTemplate messagingTemplate;
+    private final CallPolicyService callPolicyService;
+    private final CallSessionRepository callSessionRepository;
+    private final GroupCallSessionRepository groupCallSessionRepository;
+    private final ConversationMemberRepository conversationMemberRepository;
+    private final PresenceService presenceService;
+    private final SimpMessagingTemplate messagingTemplate;
 
-	/**
-	 * Synchronous HTTP endpoint to accept a call. Guarantees caller's ringing stops
-	 * immediately even if WebRTC or socket is reconnecting.
-	 */
-	@PostMapping("/accept/{sessionId}")
-	public ResponseEntity<Map<String, Object>> acceptCall(@PathVariable String sessionId,
-			@RequestBody(required = false) AcceptCallRequest request, @AuthenticationPrincipal User user) {
+    /**
+     * Get the active or ringing open call for the authenticated user.
+     */
+    @GetMapping("/active")
+    public ResponseEntity<OpenCallInfo> getActiveCall(@AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return callPolicyService.findUserActiveOrRingingCall(user.getId())
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.ok(null));
+    }
 
-		if (user == null)
-			return ResponseEntity.status(401).build();
-		String calleeId = user.getId();
+    /**
+     * Accept a call synchronously via HTTP.
+     */
+    @PostMapping("/accept/{sessionId}")
+    public ResponseEntity<Map<String, Object>> acceptCall(@PathVariable String sessionId,
+                                                          @RequestBody(required = false) AcceptCallRequest request,
+                                                          @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String calleeId = user.getId();
 
-		Optional<CallSession> sessionOpt = callSessionService.acceptCall(sessionId, calleeId);
-		if (sessionOpt.isEmpty()) {
-			sessionOpt = callSessionRepository.findById(sessionId);
-		}
+        CallSession session = callSessionRepository.findById(sessionId).orElse(null);
+        if (session == null || !calleeId.equals(session.getReceiverId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
-		if (sessionOpt.isPresent()) {
-			CallSession session = sessionOpt.get();
-			String callerId = session.getCallerId();
-			String deviceId = request != null ? request.getDeviceId() : null;
-			callSessionRegistry.markPrivateAnswered(sessionId, callerId, calleeId, deviceId);
-			cancelRingingOnOtherDevices(calleeId, deviceId, sessionId, callerId);
+        String deviceId = request != null ? request.getDeviceId() : null;
+        AcceptCallResult result = callPolicyService.acceptPrivateCallAtomic(sessionId, calleeId, deviceId);
+        notifyEndedCalls(result.getEndedCalls(), calleeId);
 
-			Map<String, Object> signal = new HashMap<>();
-			signal.put("type", "CALL_ANSWER");
-			signal.put("callSessionId", sessionId);
-			signal.put("fromUserId", calleeId);
-			signal.put("callerUserId", callerId);
-			signal.put("status", "ACTIVE");
+        CallSession accepted = result.getCallSession() != null ? result.getCallSession() : session;
+        String callerId = accepted.getCallerId();
 
-			// ប្រសិនបើ Flutter ផ្ញើ SDP Answer មកជាមួយ ត្រូវแนบចូលក្នុង Signal ភ្លាមៗ
-			if (request != null && request.getSdp() != null) {
-				signal.put("sdp", request.getSdp());
-				log.info("[CallController] SDP Answer included in accept request for session {}", sessionId);
-			}
+        cancelRingingOnOtherDevices(calleeId, deviceId, sessionId, callerId);
 
-			// Broadcast to caller's private signal queue
-			messagingTemplate.convertAndSendToUser(callerId, "/queue/signal", signal);
+        Map<String, Object> signal = new HashMap<>();
+        signal.put("type", "CALL_ANSWER");
+        signal.put("callSessionId", sessionId);
+        signal.put("fromUserId", calleeId);
+        signal.put("callerUserId", callerId);
+        signal.put("status", "ACTIVE");
+        if (request != null && request.getSdp() != null) {
+            signal.put("sdp", request.getSdp());
+        }
 
-			// Broadcast on room call topic
-			messagingTemplate.convertAndSend("/topic/call/" + sessionId, signal);
+        messagingTemplate.convertAndSendToUser(callerId, "/queue/signal", signal);
+        messagingTemplate.convertAndSend("/topic/call/" + sessionId, signal);
 
-			log.info("[CallController] Call session {} accepted by {} with SDP broadcasted", sessionId, calleeId);
+        Map<String, Object> response = new HashMap<>();
+        response.put("status", "SUCCESS");
+        response.put("callSessionId", sessionId);
+        response.put("callerId", callerId);
+        return ResponseEntity.ok(response);
+    }
 
-			Map<String, Object> response = new HashMap<>();
-			response.put("status", "SUCCESS");
-			response.put("callSessionId", sessionId);
-			response.put("callerId", callerId);
-			return ResponseEntity.ok(response);
-		}
+    /**
+     * Atomically answer a new call and end the current active call.
+     */
+    @PostMapping("/{id}/answer-and-end-current")
+    public ResponseEntity<Map<String, Object>> answerAndEndCurrent(@PathVariable("id") String sessionId,
+                                                                   @RequestBody(required = false) AcceptCallRequest request,
+                                                                   @AuthenticationPrincipal User user) {
+        return acceptCall(sessionId, request, user);
+    }
 
-		return ResponseEntity.notFound().build();
-	}
+    /**
+     * Reject a private call via HTTP.
+     */
+    @PostMapping("/reject/{sessionId}")
+    public ResponseEntity<Map<String, Object>> rejectCall(@PathVariable String sessionId,
+                                                          @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                                          @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String calleeId = user.getId();
 
-	/**
-	 * Synchronous HTTP endpoint to reject a call.
-	 */
-	@PostMapping("/reject/{sessionId}")
-	public ResponseEntity<Map<String, Object>> rejectCall(@PathVariable String sessionId,
-			@RequestHeader(value = "X-Device-Id", required = false) String deviceId,
-			@AuthenticationPrincipal User user) {
+        CallSession session = callSessionRepository.findById(sessionId).orElse(null);
+        if (session == null || !calleeId.equals(session.getReceiverId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
-		if (user == null)
-			return ResponseEntity.status(401).build();
-		String calleeId = user.getId();
+        callPolicyService.rejectPrivateCall(sessionId, calleeId);
+        cancelRingingOnOtherDevices(calleeId, deviceId, sessionId, session.getCallerId());
 
-		Optional<CallSession> sessionOpt = callSessionService.rejectCall(sessionId, calleeId);
-		if (sessionOpt.isEmpty()) {
-			sessionOpt = callSessionRepository.findById(sessionId);
-		}
+        Map<String, Object> signal = new HashMap<>();
+        signal.put("type", "CALL_REJECT");
+        signal.put("callSessionId", sessionId);
+        signal.put("fromUserId", calleeId);
 
-		if (sessionOpt.isPresent()) {
-			CallSession session = sessionOpt.get();
-			String callerId = session.getCallerId();
-			callSessionRegistry.markPrivateEnded(sessionId, callerId, calleeId);
-			cancelRingingOnOtherDevices(calleeId, deviceId, sessionId, callerId);
+        messagingTemplate.convertAndSendToUser(session.getCallerId(), "/queue/signal", signal);
+        messagingTemplate.convertAndSend("/topic/call/" + sessionId, signal);
 
-			Map<String, Object> signal = new HashMap<>();
-			signal.put("type", "CALL_REJECT");
-			signal.put("callSessionId", sessionId);
-			signal.put("fromUserId", calleeId);
+        return ResponseEntity.ok(Map.of("status", "REJECTED"));
+    }
 
-			messagingTemplate.convertAndSendToUser(callerId, "/queue/signal", signal);
-			messagingTemplate.convertAndSend("/topic/call/" + sessionId, signal);
+    /**
+     * Hang up a call via HTTP.
+     */
+    @PostMapping("/hangup/{sessionId}")
+    public ResponseEntity<Map<String, Object>> hangupCall(@PathVariable String sessionId,
+                                                          @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                                          @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return endCall(sessionId, user);
+    }
 
-			log.info("[CallController] Call session {} rejected by {}", sessionId, calleeId);
+    /**
+     * End a call (private or group) via HTTP.
+     */
+    @PostMapping("/{id}/end")
+    public ResponseEntity<Map<String, Object>> endCall(@PathVariable("id") String callId,
+                                                       @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String userId = user.getId();
 
-			return ResponseEntity.ok(Map.of("status", "REJECTED"));
-		}
+        Optional<CallSession> privateOpt = callSessionRepository.findById(callId);
+        if (privateOpt.isPresent()) {
+            CallSession s = privateOpt.get();
+            if (!userId.equals(s.getCallerId()) && !userId.equals(s.getReceiverId())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+            callPolicyService.endPrivateCall(callId, userId);
+            String targetId = s.getCallerId().equals(userId) ? s.getReceiverId() : s.getCallerId();
 
-		return ResponseEntity.notFound().build();
-	}
+            Map<String, Object> signal = Map.of(
+                    "type", "CALL_ENDED",
+                    "callId", callId,
+                    "callSessionId", callId,
+                    "callType", "PRIVATE",
+                    "reason", "NORMAL",
+                    "fromUserId", userId
+            );
 
-	/**
-	 * Synchronous HTTP endpoint to hang up a call.
-	 */
-	@PostMapping("/hangup/{sessionId}")
-	public ResponseEntity<Map<String, Object>> hangupCall(@PathVariable String sessionId,
-			@RequestHeader(value = "X-Device-Id", required = false) String deviceId,
-			@AuthenticationPrincipal User user) {
+            if (targetId != null) {
+                messagingTemplate.convertAndSendToUser(targetId, "/queue/signal", signal);
+            }
+            messagingTemplate.convertAndSend("/topic/call/" + callId, signal);
+            return ResponseEntity.ok(Map.of("status", "ENDED"));
+        }
 
-		if (user == null)
-			return ResponseEntity.status(401).build();
-		String userId = user.getId();
+        Optional<GroupCallSession> groupOpt = groupCallSessionRepository.findById(callId);
+        if (groupOpt.isPresent()) {
+            GroupCallSession g = groupOpt.get();
+            if (conversationMemberRepository.findByConversationIdAndUserId(g.getConversationId(), userId).isEmpty()) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
 
-		Optional<CallSession> sessionOpt = callSessionService.endCall(sessionId, userId);
-		if (sessionOpt.isEmpty()) {
-			sessionOpt = callSessionRepository.findById(sessionId);
-		}
+            callPolicyService.leaveGroupCall(callId, userId, null);
+            Map<String, Object> signal = Map.of(
+                    "type", "CALL_ENDED",
+                    "callId", callId,
+                    "callType", "GROUP",
+                    "reason", "NORMAL",
+                    "fromUserId", userId
+            );
+            messagingTemplate.convertAndSend("/topic/conversations/" + g.getConversationId() + "/call", signal);
+            return ResponseEntity.ok(Map.of("status", "ENDED"));
+        }
 
-		if (sessionOpt.isPresent()) {
-			CallSession session = sessionOpt.get();
-			String targetId = session.getCallerId().equals(userId) ? session.getReceiverId() : session.getCallerId();
-			if (targetId != null) {
-				callSessionRegistry.markPrivateEnded(sessionId, userId, targetId);
-			}
+        return ResponseEntity.notFound().build();
+    }
 
-			Map<String, Object> signal = new HashMap<>();
-			signal.put("type", "CALL_HANGUP");
-			signal.put("callSessionId", sessionId);
-			signal.put("fromUserId", userId);
+    /**
+     * Atomically join a group call and end the user's current active call.
+     */
+    @PostMapping("/groups/calls/{id}/join-and-end-current")
+    public ResponseEntity<Map<String, Object>> joinGroupAndEndCurrent(@PathVariable("id") String sessionId,
+                                                                      @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                                                      @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String userId = user.getId();
 
-			if (targetId != null) {
-				messagingTemplate.convertAndSendToUser(targetId, "/queue/signal", signal);
-			}
-			messagingTemplate.convertAndSend("/topic/call/" + sessionId, signal);
+        GroupCallSession session = groupCallSessionRepository.findById(sessionId).orElse(null);
+        if (session == null || conversationMemberRepository.findByConversationIdAndUserId(session.getConversationId(), userId).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
-			return ResponseEntity.ok(Map.of("status", "ENDED"));
-		}
+        JoinGroupCallResult result = callPolicyService.joinGroupCallAtomic(sessionId, userId, deviceId);
+        notifyEndedCalls(result.getEndedCalls(), userId);
 
-		return ResponseEntity.notFound().build();
-	}
+        Map<String, Object> signal = Map.of(
+                "type", "JOIN_CALL",
+                "callSessionId", sessionId,
+                "conversationId", session.getConversationId(),
+                "fromUserId", userId,
+                "activeParticipants", result.getGroupCallSession() != null ? result.getGroupCallSession().getActiveParticipantIds() : List.of()
+        );
+        messagingTemplate.convertAndSend("/topic/conversations/" + session.getConversationId() + "/call", signal);
 
-	private void cancelRingingOnOtherDevices(String userId,
-			String acceptedDeviceId,
-			String callSessionId,
-			String peerUserId) {
-		if (acceptedDeviceId == null || acceptedDeviceId.isBlank()) {
-			return;
-		}
-		for (String sessionId : presenceService.getActiveSessionIds(userId)) {
-			if (acceptedDeviceId.equals(sessionId)) {
-				continue;
-			}
-			SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
-			headers.setSessionId(sessionId);
-			headers.setLeaveMutable(true);
-			messagingTemplate.convertAndSendToUser(userId, "/queue/signal", Map.of(
-					"type", "CANCEL_RINGING",
-					"callSessionId", callSessionId,
-					"peerUserId", peerUserId,
-					"acceptedByDeviceId", acceptedDeviceId
-			), headers.getMessageHeaders());
-		}
-	}
+        return ResponseEntity.ok(Map.of("status", "JOINED", "callSessionId", sessionId));
+    }
 
-	@GetMapping("/session/{sessionId}")
-	public ResponseEntity<CallSession> getCallSession(@PathVariable String sessionId) {
-		return callSessionRepository.findById(sessionId).map(ResponseEntity::ok)
-				.orElse(ResponseEntity.notFound().build());
-	}
+    /**
+     * Approve a multi-device takeover request.
+     */
+    @PostMapping("/takeover/{requestId}/approve")
+    public ResponseEntity<Map<String, Object>> approveTakeover(@PathVariable String requestId,
+                                                               @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                                               @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+
+        TakeoverApprovalResult result = callPolicyService.approveTakeover(requestId, user.getId(), deviceId);
+        if (!result.isApproved()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("status", "DENIED", "reason", result.getReason()));
+        }
+
+        notifyEndedCalls(result.getEndedCalls(), user.getId());
+        return ResponseEntity.ok(Map.of("status", "APPROVED", "newCallId", result.getNewCallId() != null ? result.getNewCallId() : ""));
+    }
+
+    /**
+     * Deny a multi-device takeover request.
+     */
+    @PostMapping("/takeover/{requestId}/deny")
+    public ResponseEntity<Map<String, Object>> denyTakeover(@PathVariable String requestId,
+                                                            @RequestHeader(value = "X-Device-Id", required = false) String deviceId,
+                                                            @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+
+        TakeoverApprovalResult result = callPolicyService.denyTakeover(requestId, user.getId(), deviceId);
+        return ResponseEntity.ok(Map.of("status", "DENIED", "requestId", requestId));
+    }
+
+    @GetMapping("/session/{sessionId}")
+    public ResponseEntity<Object> getCallSession(@PathVariable String sessionId) {
+        Optional<CallSession> privateOpt = callSessionRepository.findById(sessionId);
+        if (privateOpt.isPresent()) return ResponseEntity.ok(privateOpt.get());
+
+        Optional<GroupCallSession> groupOpt = groupCallSessionRepository.findById(sessionId);
+        if (groupOpt.isPresent()) return ResponseEntity.ok(groupOpt.get());
+
+        return ResponseEntity.notFound().build();
+    }
+
+    private void notifyEndedCalls(List<EndedCallNotification> endedCalls, String fromUserId) {
+        if (endedCalls == null || endedCalls.isEmpty()) return;
+
+        for (EndedCallNotification n : endedCalls) {
+            Map<String, Object> signal = Map.of(
+                    "type", "CALL_ENDED",
+                    "callId", n.getCallId(),
+                    "callSessionId", n.getCallId(),
+                    "callType", n.getCallType(),
+                    "reason", n.getReason() != null ? n.getReason().name() : "NORMAL",
+                    "fromUserId", fromUserId
+            );
+
+            if ("PRIVATE".equalsIgnoreCase(n.getCallType()) && n.getPeerUserId() != null) {
+                messagingTemplate.convertAndSendToUser(n.getPeerUserId(), "/queue/signal", signal);
+            } else if ("GROUP".equalsIgnoreCase(n.getCallType()) && n.getConversationId() != null) {
+                messagingTemplate.convertAndSend("/topic/conversations/" + n.getConversationId() + "/call", signal);
+            }
+        }
+    }
+
+    private void cancelRingingOnOtherDevices(String userId,
+                                             String acceptedDeviceId,
+                                             String callSessionId,
+                                             String peerUserId) {
+        if (acceptedDeviceId == null || acceptedDeviceId.isBlank()) return;
+
+        for (String sessionId : presenceService.getActiveSessionIds(userId)) {
+            if (acceptedDeviceId.equals(sessionId)) continue;
+
+            SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+            headers.setSessionId(sessionId);
+            headers.setLeaveMutable(true);
+            messagingTemplate.convertAndSendToUser(userId, "/queue/signal", Map.of(
+                    "type", "CANCEL_RINGING",
+                    "callSessionId", callSessionId,
+                    "peerUserId", peerUserId,
+                    "acceptedByDeviceId", acceptedDeviceId
+            ), headers.getMessageHeaders());
+        }
+    }
 }

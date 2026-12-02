@@ -2,6 +2,7 @@ package org.dr.model;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 
@@ -31,8 +32,14 @@ public class CallSession {
     @Column(name = "caller_id", nullable = false)
     private String callerId;
 
+    @Column(name = "caller_device_id")
+    private String callerDeviceId;
+
     @Column(name = "receiver_id", nullable = false)
     private String receiverId;
+
+    @Column(name = "receiver_device_id")
+    private String receiverDeviceId;
 
     /** The full SDP offer so the callee can answer after reconnecting. */
     @Column(name = "sdp_offer", columnDefinition = "TEXT")
@@ -53,8 +60,15 @@ public class CallSession {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "answered_at")
+    private LocalDateTime answeredAt;
+
     @Column(name = "ended_at")
     private LocalDateTime endedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "end_reason")
+    private CallEndReason endReason;
 
     @PrePersist
     protected void onCreate() {

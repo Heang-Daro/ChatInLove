@@ -7,7 +7,9 @@ import org.dr.model.enums.CallType;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -33,6 +35,9 @@ public class GroupCallSession {
     @Column(name = "caller_id", nullable = false)
     private String callerId;
 
+    @Column(name = "caller_device_id")
+    private String callerDeviceId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private CallSessionStatus status;
@@ -48,6 +53,15 @@ public class GroupCallSession {
     @Column(name = "user_id")
     @Builder.Default
     private Set<String> activeParticipantIds = new HashSet<>();
+
+    /** Device binding for each active participant (userId -> deviceId). */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "group_call_participant_devices",
+            joinColumns = @JoinColumn(name = "session_id"))
+    @MapKeyColumn(name = "user_id")
+    @Column(name = "device_id")
+    @Builder.Default
+    private Map<String, String> activeParticipantDeviceIds = new HashMap<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

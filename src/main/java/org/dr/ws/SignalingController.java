@@ -2,18 +2,18 @@ package org.dr.ws;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.request.SendMessageRequest;
+import org.dr.dto.response.*;
 import org.dr.model.CallSession;
 import org.dr.model.GroupCallSession;
-import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.MessageType;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.UserRepository;
-import org.dr.service.CallSessionService;
+import org.dr.service.CallPolicyService;
 import org.dr.service.CallSessionRegistry;
 import org.dr.service.FcmService;
 import org.dr.service.MessageService;
 import org.dr.service.PresenceService;
-import org.dr.dto.request.SendMessageRequest;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -25,54 +25,26 @@ import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * WebRTC signaling relay via STOMP.
- *
- * Fix 1 — Loopback ringing:
- *   All private call signals are delivered ONLY to the target user via
- *   convertAndSendToUser(). The caller's client must check
- *   signal.fromUserId != localUserId before triggering UI/ringtone.
- *
- * Fix 2 — Presence:
- *   Online/offline status is tracked by PresenceEventListener and
- *   broadcast on /topic/presence. FcmService delivers a push if the
- *   receiver is offline when a CALL_OFFER arrives.
- *
- * Fix 3 — Missed call recovery:
- *   CALL_OFFER creates a CallSession row (45 s ring window). On reconnect,
- *   PresenceEventListener replays the offer to the receiver.
- *
- * Fix 4 — Group call click-to-join:
- *   GROUP_CALL_STARTED creates a GroupCallSession, persists a
- *   GROUP_CALL_INVITE message in the conversation so it appears in chat
- *   history for both online and future members.
- */
 @Controller
 @RequiredArgsConstructor
 @Slf4j
 public class SignalingController {
 
-    private final SimpMessagingTemplate   messaging;
-    private final ConversationRepository  conversationRepository;
-    private final UserRepository          userRepository;
-    private final CallSessionService      callSessionService;
-    private final CallSessionRegistry     callSessionRegistry;
-    private final PresenceService         presenceService;
-    private final FcmService              fcmService;
-    private final MessageService          messageService;
+    private final SimpMessagingTemplate messaging;
+    private final ConversationRepository conversationRepository;
+    private final UserRepository userRepository;
+    private final CallPolicyService callPolicyService;
+    private final CallSessionRegistry callSessionRegistry;
+    private final PresenceService presenceService;
+    private final FcmService fcmService;
+    private final MessageService messageService;
 
     // ── 1-to-1 signaling ─────────────────────────────────────────────────────
 
-    /**
-     * Relay a private signaling message strictly to the target user.
-     * Stamping fromUserId server-side prevents spoofing.
-     *
-     * Client:  /app/signal/{targetUserId}
-     * Server: /user/{targetUserId}/queue/signal
-     */
     @MessageMapping("/signal/{targetUserId}")
     public void relay(
             @DestinationVariable String targetUserId,
@@ -87,7 +59,7 @@ public class SignalingController {
 
         String callerId = principal.getName();
         String callerDeviceId = extractDeviceId(payload, websocketSessionId);
-        payload.put("fromUserId", callerId);  // server-stamped, not client-supplied
+        payload.put("fromUserId", callerId);
 
         String msgType = payload.getOrDefault("type", "UNKNOWN").toString();
         log.debug("[Signal] {} {} → {}", msgType, callerId, targetUserId);
@@ -96,8 +68,8 @@ public class SignalingController {
             case "CALL_OFFER" -> handleCallOffer(callerId, callerDeviceId, targetUserId, payload);
             case "CALL_ANSWER" -> handleCallAnswer(callerId, callerDeviceId, targetUserId, payload);
             case "CALL_REJECT" -> handleCallReject(callerId, callerDeviceId, targetUserId, payload);
-            case "CALL_CANCEL",
-                 "CALL_HANGUP" -> handleCallEnd(callerId, targetUserId, payload);
+            case "CALL_TAKEOVER_RESPONSE" -> handleTakeoverResponse(callerId, callerDeviceId, payload);
+            case "CALL_CANCEL", "CALL_HANGUP", "CALL_ENDED" -> handleCallEnd(callerId, targetUserId, payload);
             default -> messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
         }
     }
@@ -106,41 +78,57 @@ public class SignalingController {
 
     private void handleCallOffer(String callerId, String callerDeviceId, String receiverId,
                                   Map<String, Object> payload) {
-        String callType   = payload.getOrDefault("callType", "AUDIO").toString();
-        String sdpOffer   = extractSdp(payload);
-        String convId     = payload.getOrDefault("conversationId", "").toString();
+        String callType = payload.getOrDefault("callType", "AUDIO").toString();
+        String sdpOffer = extractSdp(payload);
+        String convId = payload.getOrDefault("conversationId", "").toString();
 
-        CallSessionRegistry.PrivateOfferDecision decision = callSessionRegistry.startPrivateOffer(
-                callerId,
-                callerDeviceId,
-                receiverId,
-                sdpOffer,
-                () -> callSessionService.createCallSession(callerId, receiverId, sdpOffer, callType).getId());
+        InitiateCallResult result = callPolicyService.initiatePrivateCall(
+                callerId, callerDeviceId, receiverId, sdpOffer, callType);
 
-        if (decision.getOutcome() == CallSessionRegistry.Outcome.REJECTED) {
+        if (result.getOutcome() == InitiateCallResult.Outcome.OUTGOING_CALL_BLOCKED) {
             sendToSingleDevice(callerId, callerDeviceId, Map.of(
                     "type", "CALL_REJECTED_BUSY",
-                    "reason", decision.getReason(),
+                    "reason", "OUTGOING_CALL_BLOCKED",
+                    "existingCallId", result.getExistingCallId() != null ? result.getExistingCallId() : "",
                     "targetUserId", receiverId
             ));
             return;
         }
 
-        if (decision.getOutcome() == CallSessionRegistry.Outcome.COLLISION) {
-            sendToSingleDevice(callerId, callerDeviceId, Map.of(
-                    "type", "COLLISION_AUTO_ACCEPT",
-                    "callSessionId", decision.getCallId(),
-                    "fromUserId", decision.getPeerUserId(),
-                    "peerPendingOfferSdp", decision.getPeerPendingOfferSdp(),
-                    "callType", callType
-            ));
+        if (result.getOutcome() == InitiateCallResult.Outcome.TAKEOVER_PENDING) {
+            PendingTakeover takeover = result.getPendingTakeover();
+            emitTakeoverRequest(takeover);
             return;
         }
 
-        String callSessionId = decision.getCallId();
-        payload.put("callSessionId", callSessionId);
-        if (decision.isCallWaiting()) {
+        if (result.getOutcome() == InitiateCallResult.Outcome.GLARE_MERGED) {
+            CallSession mergedSession = result.getCallSession();
+            Map<String, Object> mergedSignal = new HashMap<>();
+            mergedSignal.put("type", "CALL_MERGED_ACTIVE");
+            mergedSignal.put("callId", mergedSession.getId());
+            mergedSignal.put("callSessionId", mergedSession.getId());
+            mergedSignal.put("callType", "PRIVATE");
+            mergedSignal.put("fromUserId", callerId);
+            mergedSignal.put("callerUserId", receiverId);
+            mergedSignal.put("status", "ACTIVE");
+            mergedSignal.put("sdp", mergedSession.getSdpOffer() != null ? mergedSession.getSdpOffer() : "");
+
+            messaging.convertAndSendToUser(callerId, "/queue/signal", mergedSignal);
+            messaging.convertAndSendToUser(receiverId, "/queue/signal", mergedSignal);
+            messaging.convertAndSend("/topic/call/" + mergedSession.getId(), mergedSignal);
+            return;
+        }
+
+        CallSession session = result.getCallSession();
+        payload.put("callSessionId", session.getId());
+        payload.put("callId", session.getId());
+        payload.put("callerId", callerId);
+        payload.put("receiverId", receiverId);
+        if (result.isCallWaiting()) {
             payload.put("isCallWaiting", true);
+            if (result.getExistingCallId() != null) {
+                payload.put("existingCallId", result.getExistingCallId());
+            }
         }
 
         String callerName = callerId;
@@ -149,15 +137,20 @@ public class SignalingController {
             callerName = callerOpt.get().getUsername();
         }
 
-        // Deliver via STOMP socket
+        // Deliver via STOMP socket to receiver
         messaging.convertAndSendToUser(receiverId, "/queue/signal", payload);
 
-        // Send high-priority FCM data push to wake up device in killed/background state
+        // Deliver INCOMING_CALL payload as well
+        Map<String, Object> incomingPayload = new HashMap<>(payload);
+        incomingPayload.put("type", "INCOMING_CALL");
+        messaging.convertAndSendToUser(receiverId, "/queue/signal", incomingPayload);
+
+        // Send high-priority FCM data push
         var receiverOpt = userRepository.findById(receiverId);
         if (receiverOpt.isPresent() && receiverOpt.get().getFcmToken() != null) {
             String fcmToken = receiverOpt.get().getFcmToken();
             log.info("[Signal] Sending high-priority FCM call push to receiver {} (token={})", receiverId, fcmToken);
-            fcmService.sendIncomingCallPush(fcmToken, callerId, callerName, callSessionId, convId, callType, false);
+            fcmService.sendIncomingCallPush(fcmToken, callerId, callerName, session.getId(), convId, callType, result.isCallWaiting());
         }
     }
 
@@ -166,11 +159,16 @@ public class SignalingController {
     private void handleCallAnswer(String receiverId, String receiverDeviceId, String callerId,
                                    Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
+        if (sessionId.isBlank()) {
+            sessionId = payload.getOrDefault("callId", "").toString();
+        }
+
         if (!sessionId.isBlank()) {
-            callSessionService.acceptCall(sessionId, receiverId);
-            callSessionRegistry.markPrivateAnswered(sessionId, callerId, receiverId, receiverDeviceId);
+            AcceptCallResult acceptResult = callPolicyService.acceptPrivateCallAtomic(sessionId, receiverId, receiverDeviceId);
+            notifyEndedCalls(acceptResult.getEndedCalls(), receiverId);
             cancelRingingOnOtherDevices(receiverId, receiverDeviceId, sessionId, callerId);
         }
+
         messaging.convertAndSendToUser(callerId, "/queue/signal", payload);
         if (!sessionId.isBlank()) {
             messaging.convertAndSend("/topic/call/" + sessionId, payload);
@@ -182,35 +180,96 @@ public class SignalingController {
     private void handleCallReject(String receiverId, String receiverDeviceId, String callerId,
                                    Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
+        if (sessionId.isBlank()) {
+            sessionId = payload.getOrDefault("callId", "").toString();
+        }
+
         if (!sessionId.isBlank()) {
-            callSessionService.rejectCall(sessionId, receiverId);
-            callSessionRegistry.markPrivateEnded(sessionId, callerId, receiverId);
+            callPolicyService.rejectPrivateCall(sessionId, receiverId);
             cancelRingingOnOtherDevices(receiverId, receiverDeviceId, sessionId, callerId);
         }
+
         messaging.convertAndSendToUser(callerId, "/queue/signal", payload);
     }
 
     // ── CALL_CANCEL / CALL_HANGUP ─────────────────────────────────────────────
 
-    private void handleCallEnd(String userId, String otherUserId,
-                                Map<String, Object> payload) {
+    private void handleCallEnd(String userId, String otherUserId, Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
-        if (!sessionId.isBlank()) {
-            callSessionService.endCall(sessionId, userId);
-            callSessionRegistry.markPrivateEnded(sessionId, userId, otherUserId);
+        if (sessionId.isBlank()) {
+            sessionId = payload.getOrDefault("callId", "").toString();
         }
+
+        if (!sessionId.isBlank()) {
+            callPolicyService.endPrivateCall(sessionId, userId);
+        }
+
+        payload.put("type", "CALL_ENDED");
         messaging.convertAndSendToUser(otherUserId, "/queue/signal", payload);
     }
 
-    // ── Group call signaling ──────────────────────────────────────────────────
+    // ── CALL_TAKEOVER_RESPONSE ────────────────────────────────────────────────
 
-    /**
-     * Broadcast a group call event and persist the GROUP_CALL_INVITE message.
-     *
-     * Client:  /app/signal/group/{conversationId}
-     * Delivered on: /user/{memberId}/queue/signal (per-member)
-     *               + /topic/conversations/{convId}/call (broadcast)
-     */
+    private void handleTakeoverResponse(String userId, String responderDeviceId, Map<String, Object> payload) {
+        String requestId = payload.getOrDefault("requestId", "").toString();
+        if (requestId.isBlank()) return;
+
+        boolean approved = Boolean.parseBoolean(payload.getOrDefault("approved", false).toString());
+
+        if (approved) {
+            TakeoverApprovalResult approval = callPolicyService.approveTakeover(requestId, userId, responderDeviceId);
+            if (!approval.isApproved()) {
+                sendToSingleDevice(userId, responderDeviceId, Map.of(
+                        "type", "CALL_TAKEOVER_RESULT",
+                        "requestId", requestId,
+                        "status", "denied",
+                        "reason", approval.getReason() != null ? approval.getReason() : "FAILED"
+                ));
+                return;
+            }
+
+            notifyEndedCalls(approval.getEndedCalls(), userId);
+
+            sendToSingleDevice(userId, responderDeviceId, Map.of(
+                    "type", "CALL_TAKEOVER_RESULT",
+                    "requestId", requestId,
+                    "status", "approved",
+                    "activeCallId", approval.getActiveCallId() != null ? approval.getActiveCallId() : "",
+                    "newCallId", approval.getNewCallId() != null ? approval.getNewCallId() : ""
+            ));
+
+            if (approval.getNewPrivateCallSession() != null) {
+                CallSession newSession = approval.getNewPrivateCallSession();
+                Map<String, Object> offerPayload = new HashMap<>();
+                offerPayload.put("type", "CALL_OFFER");
+                offerPayload.put("callSessionId", newSession.getId());
+                offerPayload.put("callId", newSession.getId());
+                offerPayload.put("callType", newSession.getCallType().name());
+                offerPayload.put("sdp", newSession.getSdpOffer() != null ? newSession.getSdpOffer() : "");
+                messaging.convertAndSendToUser(newSession.getReceiverId(), "/queue/signal", offerPayload);
+            } else if (approval.getNewGroupCallSession() != null) {
+                GroupCallSession newGroup = approval.getNewGroupCallSession();
+                Map<String, Object> groupPayload = new HashMap<>();
+                groupPayload.put("type", "GROUP_CALL_STARTED");
+                groupPayload.put("callSessionId", newGroup.getId());
+                groupPayload.put("callId", newGroup.getId());
+                groupPayload.put("conversationId", newGroup.getConversationId());
+                groupPayload.put("callType", newGroup.getCallType().name());
+                broadcastToGroupMembers(newGroup.getConversationId(), userId, groupPayload);
+            }
+        } else {
+            TakeoverApprovalResult denial = callPolicyService.denyTakeover(requestId, userId, responderDeviceId);
+            sendToSingleDevice(userId, responderDeviceId, Map.of(
+                    "type", "CALL_TAKEOVER_RESULT",
+                    "requestId", requestId,
+                    "status", "denied",
+                    "activeCallId", denial.getActiveCallId() != null ? denial.getActiveCallId() : ""
+            ));
+        }
+    }
+
+    // ── Group Call Signaling ──────────────────────────────────────────────────
+
     @MessageMapping("/signal/group/{conversationId}")
     public void broadcastGroupSignal(
             @DestinationVariable String conversationId,
@@ -244,42 +303,38 @@ public class SignalingController {
 
     private void handleGroupCallStarted(String callerId, String callerDeviceId, String conversationId,
                                          Map<String, Object> payload) {
-        var blockReason = callSessionRegistry.outgoingBlockReason(callerId, callerDeviceId);
-        if (blockReason.isPresent()) {
+        String callType = payload.getOrDefault("callType", "AUDIO").toString();
+
+        InitiateGroupCallResult result = callPolicyService.initiateGroupCall(
+                conversationId, callerId, callerDeviceId, callType);
+
+        if (result.getOutcome() == InitiateGroupCallResult.Outcome.OUTGOING_CALL_BLOCKED) {
             sendToSingleDevice(callerId, callerDeviceId, Map.of(
                     "type", "CALL_REJECTED_BUSY",
-                    "reason", blockReason.get(),
+                    "reason", "OUTGOING_CALL_BLOCKED",
                     "conversationId", conversationId
             ));
             return;
         }
 
-        var existingActive = callSessionService.findActiveGroupCall(conversationId);
-        if (existingActive.isPresent()) {
-            GroupCallSession live = existingActive.get();
-            callSessionRegistry.markGroupInCall(callerId, callerDeviceId, live.getId(), conversationId);
-
-            Map<String, Object> routed = new HashMap<>(payload);
-            routed.put("type", "GROUP_CALL_STARTED");
-            routed.put("callSessionId", live.getId());
-            routed.put("reusedSession", true);
-            routed.put("activeParticipants", live.getActiveParticipantIds());
-            sendToSingleDevice(callerId, callerDeviceId, routed);
+        if (result.getOutcome() == InitiateGroupCallResult.Outcome.TAKEOVER_PENDING) {
+            PendingTakeover takeover = result.getPendingTakeover();
+            emitTakeoverRequest(takeover);
             return;
         }
 
-        String callType = payload.getOrDefault("callType", "AUDIO").toString();
-
-        // Create persistent group call session.
-        GroupCallSession gcs = callSessionService.createGroupCallSession(
-                conversationId, callerId, callType);
-
+        GroupCallSession gcs = result.getGroupCallSession();
         payload.put("callSessionId", gcs.getId());
-        payload.put("activeParticipants", Set.of(callerId));
-        callSessionRegistry.markGroupInCall(callerId, callerDeviceId, gcs.getId(), conversationId);
+        payload.put("callId", gcs.getId());
+        payload.put("activeParticipants", gcs.getActiveParticipantIds());
 
-        // Persist a GROUP_CALL_INVITE message in the conversation so it
-        // appears in the chat timeline for both online and future members.
+        if (result.getOutcome() == InitiateGroupCallResult.Outcome.REUSED) {
+            payload.put("reusedSession", true);
+            sendToSingleDevice(callerId, callerDeviceId, payload);
+            return;
+        }
+
+        // Persist GROUP_CALL_INVITE message in timeline
         try {
             SendMessageRequest msgReq = new SendMessageRequest(
                     "GROUP_CALL:" + gcs.getId() + ":" + callType,
@@ -290,7 +345,6 @@ public class SignalingController {
             log.warn("[Signal] could not persist GROUP_CALL_INVITE: {}", e.getMessage());
         }
 
-        // Deliver to every group member individually.
         broadcastToGroupMembers(conversationId, callerId, payload);
     }
 
@@ -299,25 +353,26 @@ public class SignalingController {
     private void handleGroupCallMembership(String userId, String userDeviceId, String conversationId,
                                             String type, Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
+        if (sessionId.isBlank()) {
+            sessionId = payload.getOrDefault("callId", "").toString();
+        }
+
         if (!sessionId.isBlank()) {
             if ("JOIN_CALL".equals(type)) {
-                callSessionService.participantJoined(sessionId, userId)
-                        .ifPresent(s -> {
-                            payload.put("activeParticipants", s.getActiveParticipantIds());
-                            callSessionRegistry.markGroupInCall(userId, userDeviceId, sessionId, conversationId);
-                        });
+                JoinGroupCallResult result = callPolicyService.joinGroupCallAtomic(sessionId, userId, userDeviceId);
+                notifyEndedCalls(result.getEndedCalls(), userId);
+                if (result.getGroupCallSession() != null) {
+                    payload.put("activeParticipants", result.getGroupCallSession().getActiveParticipantIds());
+                }
             } else {
-                callSessionService.participantLeft(sessionId, userId)
+                callPolicyService.leaveGroupCall(sessionId, userId, userDeviceId)
                         .ifPresent(s -> {
                             payload.put("activeParticipants", s.getActiveParticipantIds());
-                            payload.put("callEnded",
-                                    s.getStatus() == CallSessionStatus.ENDED);
-                            callSessionRegistry.clearGroupIfMatches(userId, sessionId);
+                            payload.put("callEnded", s.getStatus() == org.dr.model.enums.CallSessionStatus.ENDED);
                         });
             }
         }
         broadcastToGroupMembers(conversationId, userId, payload);
-        // Also send back to the caller for the specific JOIN_CALL so they create a peer.
         if ("JOIN_CALL".equals(type)) {
             String callerTarget = payload.getOrDefault("targetCallerId", "").toString();
             if (!callerTarget.isBlank() && !callerTarget.equals(userId)) {
@@ -328,14 +383,52 @@ public class SignalingController {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private void broadcastToGroupMembers(String conversationId,
-                                          String senderUserId,
-                                          Map<String, Object> payload) {
-        // Always publish on the topic.
-        messaging.convertAndSend(
-                "/topic/conversations/" + conversationId + "/call", payload);
+    private void emitTakeoverRequest(PendingTakeover takeover) {
+        sendToSingleDevice(takeover.getUserId(), takeover.getCurrentDeviceId(), Map.of(
+                "type", "CALL_TAKEOVER_REQUEST",
+                "requestId", takeover.getRequestId(),
+                "fromDeviceId", takeover.getRequestingDeviceId(),
+                "toDeviceId", takeover.getCurrentDeviceId(),
+                "existingCallId", takeover.getExistingCallId() != null ? takeover.getExistingCallId() : "",
+                "existingCallType", takeover.getExistingCallType() != null ? takeover.getExistingCallType() : "PRIVATE",
+                "newCallId", takeover.getTargetId() != null ? takeover.getTargetId() : "",
+                "newCallType", takeover.getNewCallType(),
+                "expiresAt", takeover.getExpiresAtMillis(),
+                "expiresInSeconds", 15
+        ));
 
-        // Also deliver per-user so members not subscribed to the topic get it.
+        sendToSingleDevice(takeover.getUserId(), takeover.getRequestingDeviceId(), Map.of(
+                "type", "CALL_TAKEOVER_PENDING",
+                "requestId", takeover.getRequestId(),
+                "activeCallId", takeover.getExistingCallId() != null ? takeover.getExistingCallId() : "",
+                "expiresInSeconds", 15
+        ));
+    }
+
+    private void notifyEndedCalls(List<EndedCallNotification> endedCalls, String fromUserId) {
+        if (endedCalls == null || endedCalls.isEmpty()) return;
+
+        for (EndedCallNotification n : endedCalls) {
+            Map<String, Object> signal = Map.of(
+                    "type", "CALL_ENDED",
+                    "callId", n.getCallId(),
+                    "callSessionId", n.getCallId(),
+                    "callType", n.getCallType(),
+                    "reason", n.getReason() != null ? n.getReason().name() : "NORMAL",
+                    "fromUserId", fromUserId
+            );
+
+            if ("PRIVATE".equalsIgnoreCase(n.getCallType()) && n.getPeerUserId() != null) {
+                messaging.convertAndSendToUser(n.getPeerUserId(), "/queue/signal", signal);
+            } else if ("GROUP".equalsIgnoreCase(n.getCallType()) && n.getConversationId() != null) {
+                messaging.convertAndSend("/topic/conversations/" + n.getConversationId() + "/call", signal);
+            }
+        }
+    }
+
+    private void broadcastToGroupMembers(String conversationId, String senderUserId, Map<String, Object> payload) {
+        messaging.convertAndSend("/topic/conversations/" + conversationId + "/call", payload);
+
         var conv = conversationRepository.findById(conversationId).orElse(null);
         if (conv != null && conv.getMembers() != null) {
             for (var member : conv.getMembers()) {
@@ -360,9 +453,7 @@ public class SignalingController {
 
     private String extractDeviceId(Map<String, Object> payload, String websocketSessionId) {
         String payloadDeviceId = payload.getOrDefault("deviceId", "").toString();
-        if (!payloadDeviceId.isBlank()) {
-            return payloadDeviceId;
-        }
+        if (!payloadDeviceId.isBlank()) return payloadDeviceId;
         return websocketSessionId;
     }
 
@@ -370,19 +461,20 @@ public class SignalingController {
                                              String acceptedDeviceId,
                                              String callSessionId,
                                              String peerUserId) {
-        if (acceptedDeviceId == null || acceptedDeviceId.isBlank()) {
-            return;
-        }
+        if (acceptedDeviceId == null || acceptedDeviceId.isBlank()) return;
+
         for (String sessionId : presenceService.getActiveSessionIds(userId)) {
-            if (acceptedDeviceId.equals(sessionId)) {
-                continue;
-            }
-            sendToSingleDevice(userId, sessionId, Map.of(
+            if (acceptedDeviceId.equals(sessionId)) continue;
+
+            SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+            headers.setSessionId(sessionId);
+            headers.setLeaveMutable(true);
+            messaging.convertAndSendToUser(userId, "/queue/signal", Map.of(
                     "type", "CANCEL_RINGING",
                     "callSessionId", callSessionId,
                     "peerUserId", peerUserId,
                     "acceptedByDeviceId", acceptedDeviceId
-            ));
+            ), headers.getMessageHeaders());
         }
     }
 

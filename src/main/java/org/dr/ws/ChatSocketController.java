@@ -1,5 +1,6 @@
 package org.dr.ws;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -64,7 +65,7 @@ public class ChatSocketController {
                             res
                     );
                     
-                    // 2. Global inbox update (fixes missing /user/queue/conversations sync)
+                    // 2. Global inbox update
                     messagingTemplate.convertAndSendToUser(
                             memberId, 
                             "/queue/conversations", 
@@ -139,10 +140,13 @@ public class ChatSocketController {
         User user = userRepository.findById(userId).orElse(null);
         
         boolean isTyping = true;
-        if (payload != null && payload.containsKey("isTyping")) {
-            Object val = payload.get("isTyping");
-            if (val instanceof Boolean) {
-                isTyping = (Boolean) val;
+        if (payload != null) {
+            if (payload.containsKey("isTyping")) {
+                Object val = payload.get("isTyping");
+                if (val instanceof Boolean) isTyping = (Boolean) val;
+            } else if (payload.containsKey("typing")) {
+                Object val = payload.get("typing");
+                if (val instanceof Boolean) isTyping = (Boolean) val;
             }
         }
         
@@ -165,35 +169,35 @@ public class ChatSocketController {
         return principal.getName();
     }
 
-    static class TypingNotification {
-        String userId;
-        String username;
-        String conversationId;
-        boolean isTyping;
+    public static class TypingNotification {
+        private String userId;
+        private String username;
+        private String conversationId;
+        private boolean isTyping;
 
-        TypingNotification(String userId, String username, String conversationId, boolean isTyping) {
+        public TypingNotification(String userId, String username, String conversationId, boolean isTyping) {
             this.userId = userId;
             this.username = username;
             this.conversationId = conversationId;
             this.isTyping = isTyping;
         }
 
-        static Builder builder() {
+        public static Builder builder() {
             return new Builder();
         }
 
-        static class Builder {
-            String userId;
-            String username;
-            String conversationId;
-            boolean isTyping;
+        public static class Builder {
+            private String userId;
+            private String username;
+            private String conversationId;
+            private boolean isTyping;
 
-            Builder userId(String userId) { this.userId = userId; return this; }
-            Builder username(String username) { this.username = username; return this; }
-            Builder conversationId(String conversationId) { this.conversationId = conversationId; return this; }
-            Builder isTyping(boolean isTyping) { this.isTyping = isTyping; return this; }
+            public Builder userId(String userId) { this.userId = userId; return this; }
+            public Builder username(String username) { this.username = username; return this; }
+            public Builder conversationId(String conversationId) { this.conversationId = conversationId; return this; }
+            public Builder isTyping(boolean isTyping) { this.isTyping = isTyping; return this; }
 
-            TypingNotification build() {
+            public TypingNotification build() {
                 return new TypingNotification(userId, username, conversationId, isTyping);
             }
         }
@@ -201,6 +205,11 @@ public class ChatSocketController {
         public String getUserId() { return userId; }
         public String getUsername() { return username; }
         public String getConversationId() { return conversationId; }
+
+        @JsonProperty("isTyping")
         public boolean isTyping() { return isTyping; }
+
+        @JsonProperty("typing")
+        public boolean getTyping() { return isTyping; }
     }
 }

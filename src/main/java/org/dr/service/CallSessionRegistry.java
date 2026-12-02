@@ -6,9 +6,11 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -16,8 +18,12 @@ import java.util.function.Supplier;
 @Service
 public class CallSessionRegistry {
 
+    private static final long DEFAULT_TAKEOVER_TTL_MILLIS = 15_000L;
+
     private final Map<String, ActiveCallSession> sessionsByUser = new ConcurrentHashMap<>();
     private final Map<String, ReentrantLock> userLocks = new ConcurrentHashMap<>();
+    private final Map<String, PendingTakeoverRequest> takeoverById = new ConcurrentHashMap<>();
+    private final Map<String, String> takeoverIdByUser = new ConcurrentHashMap<>();
 
     public Optional<String> outgoingBlockReason(String userId, String requestingDeviceId) {
         ReentrantLock lock = lockFor(userId);
@@ -182,6 +188,85 @@ public class CallSessionRegistry {
         return Optional.ofNullable(sessionsByUser.get(userId));
     }
 
+    public void clearActiveForUser(String userId) {
+        ReentrantLock lock = lockFor(userId);
+        lock.lock();
+        try {
+            sessionsByUser.remove(userId);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<PendingTakeoverRequest> createTakeoverRequest(String userId,
+                                                                  String requestingDeviceId,
+                                                                  String currentDeviceId,
+                                                                  TakeoverIntent intent) {
+        if (requestingDeviceId == null || requestingDeviceId.isBlank()
+                || currentDeviceId == null || currentDeviceId.isBlank()) {
+            return Optional.empty();
+        }
+
+        ReentrantLock lock = lockFor(userId);
+        lock.lock();
+        try {
+            String previousId = takeoverIdByUser.get(userId);
+            if (previousId != null) {
+                takeoverById.remove(previousId);
+            }
+
+            PendingTakeoverRequest request = PendingTakeoverRequest.builder()
+                    .requestId(UUID.randomUUID().toString())
+                    .userId(userId)
+                    .requestingDeviceId(requestingDeviceId)
+                    .currentDeviceId(currentDeviceId)
+                    .intent(intent)
+                    .createdAtMillis(Instant.now().toEpochMilli())
+                    .expiresAtMillis(Instant.now().toEpochMilli() + DEFAULT_TAKEOVER_TTL_MILLIS)
+                    .build();
+
+            takeoverById.put(request.getRequestId(), request);
+            takeoverIdByUser.put(userId, request.getRequestId());
+            return Optional.of(request);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<TakeoverDecision> resolveTakeover(String userId,
+                                                      String requestId,
+                                                      boolean approved,
+                                                      String respondingDeviceId) {
+        ReentrantLock lock = lockFor(userId);
+        lock.lock();
+        try {
+            PendingTakeoverRequest request = takeoverById.get(requestId);
+            if (request == null || !userId.equals(request.getUserId())) {
+                return Optional.empty();
+            }
+            if (!requestId.equals(takeoverIdByUser.get(userId))) {
+                return Optional.empty();
+            }
+            if (respondingDeviceId == null || !respondingDeviceId.equals(request.getCurrentDeviceId())) {
+                return Optional.empty();
+            }
+
+            takeoverById.remove(requestId);
+            takeoverIdByUser.remove(userId);
+
+            if (request.getExpiresAtMillis() < Instant.now().toEpochMilli()) {
+                return Optional.of(TakeoverDecision.expired(request));
+            }
+            return Optional.of(approved ? TakeoverDecision.approved(request) : TakeoverDecision.denied(request));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public long getTakeoverTtlMillis() {
+        return DEFAULT_TAKEOVER_TTL_MILLIS;
+    }
+
     private Optional<String> outgoingBlockReasonNoLock(String userId, String requestingDeviceId) {
         ActiveCallSession existing = sessionsByUser.get(userId);
         if (existing == null) {
@@ -302,5 +387,63 @@ public class CallSessionRegistry {
         STARTED,
         COLLISION,
         REJECTED
+    }
+
+    public enum TakeoverTargetType {
+        PRIVATE,
+        GROUP
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TakeoverIntent {
+        private TakeoverTargetType targetType;
+        private String targetId;
+        private String callType;
+        private String sdpOffer;
+        private String conversationId;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class PendingTakeoverRequest {
+        private String requestId;
+        private String userId;
+        private String requestingDeviceId;
+        private String currentDeviceId;
+        private long createdAtMillis;
+        private long expiresAtMillis;
+        private TakeoverIntent intent;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TakeoverDecision {
+        private TakeoverDecisionType type;
+        private PendingTakeoverRequest request;
+
+        public static TakeoverDecision approved(PendingTakeoverRequest request) {
+            return TakeoverDecision.builder().type(TakeoverDecisionType.APPROVED).request(request).build();
+        }
+
+        public static TakeoverDecision denied(PendingTakeoverRequest request) {
+            return TakeoverDecision.builder().type(TakeoverDecisionType.DENIED).request(request).build();
+        }
+
+        public static TakeoverDecision expired(PendingTakeoverRequest request) {
+            return TakeoverDecision.builder().type(TakeoverDecisionType.EXPIRED).request(request).build();
+        }
+    }
+
+    public enum TakeoverDecisionType {
+        APPROVED,
+        DENIED,
+        EXPIRED
     }
 }

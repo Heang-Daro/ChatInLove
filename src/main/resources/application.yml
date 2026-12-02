@@ -1,0 +1,10 @@
+chat:
+  call:
+    takeoverRequestTimeoutSeconds: 15
+    ringingTimeoutSeconds: 45
+    disconnectGraceSeconds: 15
+    heartbeatTimeoutSeconds: 30
+    heartbeatSweepIntervalSeconds: 10
+    ringingSweepIntervalSeconds: 10
+    activeCallSafetyIntervalSeconds: 30
+    maxActiveCallsPerUser: 1

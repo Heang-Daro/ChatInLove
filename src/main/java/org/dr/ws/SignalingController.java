@@ -133,6 +133,19 @@ public class SignalingController {
             }
         }
 
+        // Tell the CALLER the real session id. Until now only the callee learned it, so the caller
+        // kept using the conversationId as "callSessionId" for hang-up / heartbeat / etc.
+        // Sent to all of the caller's sessions; the client matches on conversationId + deviceId.
+        Map<String, Object> created = new HashMap<>();
+        created.put("type", "CALL_SESSION_CREATED");
+        created.put("callSessionId", session.getId());
+        created.put("callId", session.getId());
+        created.put("conversationId", convId);
+        created.put("deviceId", callerDeviceId != null ? callerDeviceId : "");
+        created.put("toUserId", receiverId);
+        created.put("fromUserId", "SERVER");
+        messaging.convertAndSendToUser(callerId, "/queue/signal", created);
+
         String callerName = callerId;
         var callerOpt = userRepository.findById(callerId);
         if (callerOpt.isPresent()) {
@@ -242,7 +255,8 @@ public class SignalingController {
             return;
         }
 
-        Optional<CallSession> ended = callPolicyService.endPrivateCallIfOpen(sessionId, userId);
+        Optional<CallSession> ended =
+                callPolicyService.endPrivateCallIfOpenOrByPeer(sessionId, userId, claimedOtherUserId);
         if (ended.isEmpty()) {
             // Unknown session, not a participant, or already closed (e.g. by a sweeper): no
             // duplicate notification and no spoofed CALL_ENDED to an arbitrary user.

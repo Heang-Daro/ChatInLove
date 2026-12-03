@@ -466,6 +466,31 @@ public class CallPolicyService {
     }
 
     /**
+     * Like {@link #endPrivateCallIfOpen} but tolerates clients that do not know the real session id.
+     * Older clients used the conversationId as the call session id for the CALLER, so a CALL_CANCEL /
+     * CALL_HANGUP carried an id that does not exist. If the id is unknown, fall back to the user's
+     * open private call with {@code peerUserId}. If the id exists, no fallback is made (an
+     * already-closed call must stay closed, and must not close a different call by accident).
+     */
+    @Transactional
+    public Optional<CallSession> endPrivateCallIfOpenOrByPeer(String sessionId, String userId, String peerUserId) {
+        if (sessionId != null && !sessionId.isBlank() && callSessionRepo.existsById(sessionId)) {
+            return endPrivateCallIfOpen(sessionId, userId);
+        }
+        if (peerUserId == null || peerUserId.isBlank()) return Optional.empty();
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        for (CallSession c : callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES)) {
+            if (!isLive(c, now)) continue;
+            String other = userId.equals(c.getCallerId()) ? c.getReceiverId() : c.getCallerId();
+            if (peerUserId.equals(other)) {
+                return endPrivateCallIfOpen(c.getId(), userId);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * Rejects a RINGING call.
      *
      * @return the session ONLY if it was still RINGING and is now rejected. Empty if it was already

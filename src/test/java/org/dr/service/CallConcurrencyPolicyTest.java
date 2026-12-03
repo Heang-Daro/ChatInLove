@@ -272,4 +272,232 @@ public class CallConcurrencyPolicyTest {
         assertEquals(CallSessionStatus.MISSED, checked.getStatus());
         assertEquals(CallEndReason.NO_ANSWER, checked.getEndReason());
     }
+
+    // ── New tests for the call-drop / multi-device / race fixes ───────────────
+
+    private CallSession ringing(String caller, String receiver) {
+        return callSessionRepo.save(CallSession.builder()
+                .callerId(caller)
+                .callerDeviceId("dev-" + caller)
+                .receiverId(receiver)
+                .sdpOffer("offer-" + caller)
+                .status(CallSessionStatus.RINGING)
+                .callType(CallType.AUDIO)
+                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .build());
+    }
+
+    @Test
+    @DisplayName("10. Accepting a call that is no longer RINGING must NOT end the user's current call")
+    void testAcceptDeadCallDoesNotKillCurrentCall() {
+        // userA is in an ACTIVE call with userC
+        CallSession current = callSessionRepo.save(CallSession.builder()
+                .callerId("userC").callerDeviceId("devC")
+                .receiverId("userA").receiverDeviceId("devA")
+                .status(CallSessionStatus.ACTIVE)
+                .callType(CallType.AUDIO)
+                .answeredAt(LocalDateTime.now(ZoneOffset.UTC))
+                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .build());
+
+        // userB's call to userA was already cancelled / missed
+        CallSession dead = ringing("userB", "userA");
+        dead.setStatus(CallSessionStatus.MISSED);
+        dead = callSessionRepo.save(dead);
+
+        AcceptCallResult result = callPolicyService.acceptPrivateCallAtomic(dead.getId(), "userA", "devA");
+
+        assertFalse(result.isAccepted());
+        assertEquals("CALL_NO_LONGER_AVAILABLE", result.getRejectReason());
+        assertTrue(result.getEndedCalls().isEmpty());
+
+        CallSession stillActive = callSessionRepo.findById(current.getId()).orElseThrow();
+        assertEquals(CallSessionStatus.ACTIVE, stillActive.getStatus());
+    }
+
+    @Test
+    @DisplayName("11. Two devices answer the same call: first wins, second is refused as ALREADY_ANSWERED")
+    void testSecondDeviceAcceptIsRefused() {
+        CallSession call = ringing("userB", "userA");
+
+        AcceptCallResult first = callPolicyService.acceptPrivateCallAtomic(call.getId(), "userA", "phone");
+        AcceptCallResult second = callPolicyService.acceptPrivateCallAtomic(call.getId(), "userA", "tablet");
+
+        assertTrue(first.isAccepted());
+        assertFalse(second.isAccepted());
+        assertEquals("ALREADY_ANSWERED", second.getRejectReason());
+
+        CallSession stored = callSessionRepo.findById(call.getId()).orElseThrow();
+        assertEquals(CallSessionStatus.ACTIVE, stored.getStatus());
+        assertEquals("phone", stored.getReceiverDeviceId());
+        assertNotNull(stored.getCallerHeartbeatAt());
+        assertNotNull(stored.getReceiverHeartbeatAt());
+    }
+
+    @Test
+    @DisplayName("12. Retry of the accept from the SAME device is idempotent")
+    void testSameDeviceAcceptRetryIsIdempotent() {
+        CallSession call = ringing("userB", "userA");
+
+        assertTrue(callPolicyService.acceptPrivateCallAtomic(call.getId(), "userA", "phone").isAccepted());
+        AcceptCallResult retry = callPolicyService.acceptPrivateCallAtomic(call.getId(), "userA", "phone");
+
+        assertTrue(retry.isAccepted());
+        assertTrue(retry.getEndedCalls().isEmpty());
+    }
+
+    @Test
+    @DisplayName("13. Someone who is not the receiver cannot accept")
+    void testAcceptByWrongUserIsRefused() {
+        CallSession call = ringing("userB", "userA");
+
+        AcceptCallResult result = callPolicyService.acceptPrivateCallAtomic(call.getId(), "userX", "devX");
+
+        assertFalse(result.isAccepted());
+        assertEquals("NOT_RECEIVER", result.getRejectReason());
+        assertEquals(CallSessionStatus.RINGING, callSessionRepo.findById(call.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("14. endPrivateCallIfOpen: second hang-up and non-participants return empty")
+    void testEndPrivateCallIfOpenIsIdempotent() {
+        CallSession call = ringing("userA", "userB");
+
+        assertTrue(callPolicyService.endPrivateCallIfOpen(call.getId(), "userC").isEmpty());   // stranger
+        assertTrue(callPolicyService.endPrivateCallIfOpen(call.getId(), "userA").isPresent()); // real end
+        assertTrue(callPolicyService.endPrivateCallIfOpen(call.getId(), "userB").isEmpty());   // already closed
+    }
+
+    @Test
+    @DisplayName("15. A late reject after the call was answered does not cancel the live call")
+    void testLateRejectDoesNotCancelActiveCall() {
+        CallSession call = ringing("userB", "userA");
+        callPolicyService.acceptPrivateCallAtomic(call.getId(), "userA", "phone");
+
+        assertTrue(callPolicyService.rejectPrivateCallIfRinging(call.getId(), "userA").isEmpty());
+        assertEquals(CallSessionStatus.ACTIVE, callSessionRepo.findById(call.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("16. Ghost ACTIVE call: stale heartbeat is ended as DISCONNECTED, fresh one is kept")
+    void testStaleActiveCallIsEnded() {
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+
+        CallSession ghost = callSessionRepo.save(CallSession.builder()
+                .callerId("userA").receiverId("userB")
+                .status(CallSessionStatus.ACTIVE).callType(CallType.AUDIO)
+                .answeredAt(now.minusMinutes(5))
+                .callerHeartbeatAt(now)                       // caller alive...
+                .receiverHeartbeatAt(now.minusSeconds(120))   // ...receiver silent
+                .expiresAt(now.plusSeconds(45))
+                .build());
+
+        CallSession healthy = callSessionRepo.save(CallSession.builder()
+                .callerId("userC").receiverId("userD")
+                .status(CallSessionStatus.ACTIVE).callType(CallType.AUDIO)
+                .answeredAt(now.minusMinutes(5))
+                .callerHeartbeatAt(now)
+                .receiverHeartbeatAt(now)
+                .expiresAt(now.plusSeconds(45))
+                .build());
+
+        List<CallSession> ended = callPolicyService.endStaleActiveCalls(now.minusSeconds(30));
+
+        assertEquals(1, ended.size());
+        assertEquals(ghost.getId(), ended.get(0).getId());
+
+        CallSession g = callSessionRepo.findById(ghost.getId()).orElseThrow();
+        assertEquals(CallSessionStatus.ENDED, g.getStatus());
+        assertEquals(CallEndReason.DISCONNECTED, g.getEndReason());
+        assertEquals(CallSessionStatus.ACTIVE, callSessionRepo.findById(healthy.getId()).orElseThrow().getStatus());
+
+        // users are free again
+        assertTrue(callPolicyService.findUserActiveOrRingingCall("userA").isEmpty());
+        assertTrue(callPolicyService.findUserActiveOrRingingCall("userB").isEmpty());
+    }
+
+    @Test
+    @DisplayName("17. recordHeartbeat: true for a participant of an ACTIVE call, false otherwise")
+    void testRecordHeartbeat() {
+        CallSession call = ringing("userB", "userA");
+        assertFalse(callPolicyService.recordHeartbeat(call.getId(), "userA")); // still RINGING
+
+        callPolicyService.acceptPrivateCallAtomic(call.getId(), "userA", "phone");
+        assertTrue(callPolicyService.recordHeartbeat(call.getId(), "userA"));
+        assertTrue(callPolicyService.recordHeartbeat(call.getId(), "userB"));
+        assertFalse(callPolicyService.recordHeartbeat(call.getId(), "userStranger"));
+
+        callPolicyService.endPrivateCallIfOpen(call.getId(), "userA");
+        assertFalse(callPolicyService.recordHeartbeat(call.getId(), "userA")); // ended
+    }
+
+    @Test
+    @DisplayName("18. An expired-but-unswept RINGING call does not make the user busy, and is not glare-merged")
+    void testExpiredRingingDoesNotBlock() {
+        CallSession expired = callSessionRepo.save(CallSession.builder()
+                .callerId("userB").callerDeviceId("devB")
+                .receiverId("userA")
+                .sdpOffer("old")
+                .status(CallSessionStatus.RINGING)
+                .callType(CallType.AUDIO)
+                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(5))
+                .build());
+
+        // A calls B: must create a NEW ringing call, not merge into B's dead one.
+        InitiateCallResult result = callPolicyService.initiatePrivateCall(
+                "userA", "devA", "userB", "offerA", "AUDIO");
+
+        assertEquals(InitiateCallResult.Outcome.CREATED, result.getOutcome());
+        assertNotEquals(expired.getId(), result.getCallSession().getId());
+    }
+
+    @Test
+    @DisplayName("19. expireRingingCalls returns exactly the calls it expired")
+    void testExpireRingingReturnsExpiredCalls() {
+        CallSession expired = callSessionRepo.save(CallSession.builder()
+                .callerId("userA").receiverId("userB")
+                .status(CallSessionStatus.RINGING).callType(CallType.AUDIO)
+                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(5))
+                .build());
+        CallSession fresh = ringing("userC", "userD");
+
+        List<CallSession> result = callSessionService.expireRingingCalls();
+
+        assertEquals(1, result.size());
+        assertEquals(expired.getId(), result.get(0).getId());
+        assertEquals(CallSessionStatus.RINGING, callSessionRepo.findById(fresh.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("20. A takeover request can be claimed only once (deny after approve is refused)")
+    void testTakeoverClaimedOnlyOnce() {
+        callPolicyService.initiatePrivateCall("userA", "deviceA", "userB", "offer1", "AUDIO");
+        InitiateCallResult second = callPolicyService.initiatePrivateCall(
+                "userA", "deviceB", "userC", "offer2", "AUDIO");
+        String requestId = second.getPendingTakeover().getRequestId();
+
+        assertTrue(callPolicyService.approveTakeover(requestId, "userA", "deviceA").isApproved());
+
+        TakeoverApprovalResult late = callPolicyService.denyTakeover(requestId, "userA", "deviceA");
+        assertFalse(late.isApproved());
+        assertEquals("TAKEOVER_NOT_FOUND_OR_EXPIRED", late.getReason());
+    }
+
+    @Test
+    @DisplayName("21. Hang-up with an unknown session id (old client: conversationId) falls back to the peer's open call")
+    void testEndByPeerFallbackForUnknownSessionId() {
+        CallSession call = ringing("userA", "userB");
+
+        // caller cancels using the conversationId instead of the real session id
+        Optional<CallSession> ended = callPolicyService.endPrivateCallIfOpenOrByPeer("conv-123", "userA", "userB");
+
+        assertTrue(ended.isPresent());
+        assertEquals(call.getId(), ended.get().getId());
+        assertEquals(CallSessionStatus.ENDED, callSessionRepo.findById(call.getId()).orElseThrow().getStatus());
+
+        // a KNOWN but already-closed id must NOT fall back and close some other call
+        CallSession other = ringing("userA", "userB");
+        assertTrue(callPolicyService.endPrivateCallIfOpenOrByPeer(call.getId(), "userA", "userB").isEmpty());
+        assertEquals(CallSessionStatus.RINGING, callSessionRepo.findById(other.getId()).orElseThrow().getStatus());
+    }
 }

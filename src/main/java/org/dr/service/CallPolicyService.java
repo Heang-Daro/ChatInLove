@@ -32,6 +32,7 @@ public class CallPolicyService {
     private final GroupCallSessionRepository groupCallSessionRepo;
     private final UserRepository userRepository;
     private final CallProperties callProperties;
+    private final PresenceService presenceService;
 
     private final Map<String, PendingTakeover> pendingTakeoversByRequestId = new ConcurrentHashMap<>();
     private final Map<String, String> pendingTakeoversByUserId = new ConcurrentHashMap<>();
@@ -146,6 +147,7 @@ public class CallPolicyService {
         }
 
         // 2. Check if caller already has an open call
+        List<EndedCallNotification> autoEnded = List.of();
         Optional<OpenCallInfo> callerOpenOpt = findUserActiveOrRingingCall(callerId);
         if (callerOpenOpt.isPresent()) {
             OpenCallInfo callerOpen = callerOpenOpt.get();
@@ -155,8 +157,8 @@ public class CallPolicyService {
                         .blockReason("OUTGOING_CALL_BLOCKED")
                         .existingCallId(callerOpen.getCallId())
                         .build();
-            } else {
-                // Multi-device takeover request
+            } else if (hasAnotherLiveDevice(callerId)) {
+                // Multi-device takeover request: another device of this account really is connected
                 PendingTakeover takeover = createPendingTakeover(
                         callerId,
                         callerDeviceId,
@@ -173,6 +175,14 @@ public class CallPolicyService {
                         .pendingTakeover(takeover)
                         .existingCallId(callerOpen.getCallId())
                         .build();
+            } else {
+                // The call is held by a device that is no longer connected (the only live session
+                // of this account is the one placing the new call). Asking that "other device"
+                // to approve could only time out and the user would see "call on another device"
+                // forever, so the stale call is ended and the new call goes ahead.
+                log.info("[CallPolicy] Ending stale call(s) of {}: holder device {} is not connected",
+                        callerId, callerOpen.getActiveDeviceId());
+                autoEnded = endOpenCallsForUserExcept(callerId, null, CallEndReason.DISCONNECTED);
             }
         }
 
@@ -199,6 +209,7 @@ public class CallPolicyService {
                 .callSession(saved)
                 .isCallWaiting(isCallWaiting)
                 .existingCallId(existingCallIdForReceiver)
+                .endedCalls(autoEnded)
                 .build();
     }
 
@@ -783,6 +794,16 @@ public class CallPolicyService {
     }
 
     // ── Helper ─────────────────────────────────────────────────────────────────
+
+    /**
+     * True when the account has at least two live WebSocket sessions, i.e. a device other than the
+     * one that is placing the new call is actually connected and could answer a takeover request.
+     * (A session lingering for a few seconds after a network drop only makes this err on the safe
+     * side: a takeover request is asked instead of ending the call.)
+     */
+    private boolean hasAnotherLiveDevice(String userId) {
+        return presenceService.getActiveSessionIds(userId).size() >= 2;
+    }
 
     private boolean isSameDevice(String deviceA, String deviceB) {
         return deviceA != null && !deviceA.isBlank() && deviceB != null && deviceA.equals(deviceB);

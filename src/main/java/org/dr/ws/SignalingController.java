@@ -121,6 +121,9 @@ public class SignalingController {
             return;
         }
 
+        // A stale call of this account (held by a device that is gone) was ended to make room.
+        notifyEndedCalls(result.getEndedCalls(), callerId);
+
         CallSession session = result.getCallSession();
         payload.put("callSessionId", session.getId());
         payload.put("callId", session.getId());

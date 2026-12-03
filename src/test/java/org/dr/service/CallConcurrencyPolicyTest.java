@@ -8,6 +8,7 @@ import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 import org.dr.repository.CallSessionRepository;
 import org.dr.repository.GroupCallSessionRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,23 @@ public class CallConcurrencyPolicyTest {
     void setUp() {
         callSessionRepo.deleteAll();
         groupCallSessionRepo.deleteAll();
+    }
+
+    @Autowired
+    private PresenceService presenceService;
+
+    /** Takeover is only asked when another device of the account is really connected. */
+    private void connectTwoDevices(String userId) {
+        presenceService.onConnect(userId, "ws-1");
+        presenceService.onConnect(userId, "ws-2");
+    }
+
+    @AfterEach
+    void disconnectPresence() {
+        for (String u : List.of("userA", "userB", "userC", "userD")) {
+            presenceService.onDisconnect(u, "ws-1");
+            presenceService.onDisconnect(u, "ws-2");
+        }
     }
 
     @Test
@@ -94,6 +112,7 @@ public class CallConcurrencyPolicyTest {
     @Test
     @DisplayName("3. Cross-device takeover approve: approves new call from deviceB, ending old call on deviceA")
     void testCrossDeviceTakeoverApprove() {
+        connectTwoDevices("userA");
         // User A initiates call from deviceA
         InitiateCallResult call1 = callPolicyService.initiatePrivateCall(
                 "userA", "deviceA", "userB", "offer1", "AUDIO");
@@ -124,6 +143,7 @@ public class CallConcurrencyPolicyTest {
     @Test
     @DisplayName("4. Cross-device takeover deny: denial keeps old call ACTIVE/RINGING unchanged")
     void testCrossDeviceTakeoverDeny() {
+        connectTwoDevices("userA");
         InitiateCallResult call1 = callPolicyService.initiatePrivateCall(
                 "userA", "deviceA", "userB", "offer1", "AUDIO");
         String oldCallId = call1.getCallSession().getId();
@@ -471,6 +491,7 @@ public class CallConcurrencyPolicyTest {
     @Test
     @DisplayName("20. A takeover request can be claimed only once (deny after approve is refused)")
     void testTakeoverClaimedOnlyOnce() {
+        connectTwoDevices("userA");
         callPolicyService.initiatePrivateCall("userA", "deviceA", "userB", "offer1", "AUDIO");
         InitiateCallResult second = callPolicyService.initiatePrivateCall(
                 "userA", "deviceB", "userC", "offer2", "AUDIO");
@@ -499,5 +520,45 @@ public class CallConcurrencyPolicyTest {
         CallSession other = ringing("userA", "userB");
         assertTrue(callPolicyService.endPrivateCallIfOpenOrByPeer(call.getId(), "userA", "userB").isEmpty());
         assertEquals(CallSessionStatus.RINGING, callSessionRepo.findById(other.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("22. Call held by a device that is gone: no takeover request, stale call is ended and the new call is created")
+    void testStaleCallOnDisconnectedDeviceIsAutoEnded() {
+        CallSession stale = callSessionRepo.save(CallSession.builder()
+                .callerId("userA").callerDeviceId("old-device")
+                .receiverId("userB")
+                .status(CallSessionStatus.ACTIVE).callType(CallType.AUDIO)
+                .answeredAt(LocalDateTime.now(ZoneOffset.UTC).minusHours(2))
+                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .build());
+
+        // only ONE live session for userA: the one placing the new call
+        presenceService.onConnect("userA", "ws-1");
+
+        InitiateCallResult result = callPolicyService.initiatePrivateCall(
+                "userA", "new-device", "userC", "offer", "AUDIO");
+
+        assertEquals(InitiateCallResult.Outcome.CREATED, result.getOutcome());
+        assertNull(result.getPendingTakeover());
+        assertEquals(1, result.getEndedCalls().size());
+        assertEquals(stale.getId(), result.getEndedCalls().get(0).getCallId());
+        assertEquals("userB", result.getEndedCalls().get(0).getPeerUserId());
+
+        CallSession old = callSessionRepo.findById(stale.getId()).orElseThrow();
+        assertEquals(CallSessionStatus.ENDED, old.getStatus());
+        assertEquals(CallEndReason.DISCONNECTED, old.getEndReason());
+    }
+
+    @Test
+    @DisplayName("23. Two live devices: takeover is still requested (no auto-end)")
+    void testTakeoverStillAskedWhenOtherDeviceIsLive() {
+        connectTwoDevices("userA");
+        callPolicyService.initiatePrivateCall("userA", "deviceA", "userB", "offer1", "AUDIO");
+
+        InitiateCallResult result = callPolicyService.initiatePrivateCall(
+                "userA", "deviceB", "userC", "offer2", "AUDIO");
+
+        assertEquals(InitiateCallResult.Outcome.TAKEOVER_PENDING, result.getOutcome());
     }
 }

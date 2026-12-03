@@ -3,10 +3,14 @@ package org.dr.ws;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.model.CallSession;
+import org.dr.model.enums.CallSessionStatus;
+import org.dr.repository.CallSessionRepository;
 import org.dr.service.CallSessionRegistry;
 import org.dr.service.CallSessionService;
 import org.dr.service.PresenceService;
 import org.springframework.context.event.EventListener;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
@@ -18,8 +22,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tracks WebSocket connect/disconnect events for user presence and
- * missed-call recovery.
+ * Tracks WebSocket connect/disconnect events for user presence, missed-call recovery and
+ * resuming an ACTIVE call after a reconnect.
+ *
+ * NOTE: ending an ACTIVE call after a long disconnect is done by CallSweeperJob
+ * (sweepDisconnectedActiveCalls) so that a reconnect inside the grace window keeps the call.
  */
 @Component
 @RequiredArgsConstructor
@@ -29,6 +36,7 @@ public class PresenceEventListener {
     private final PresenceService presenceService;
     private final CallSessionService callSessionService;
     private final CallSessionRegistry callSessionRegistry;
+    private final CallSessionRepository callSessionRepository;
     private final SimpMessagingTemplate messaging;
 
     @EventListener
@@ -58,6 +66,29 @@ public class PresenceEventListener {
                                         ? session.getSdpOffer() : "",
                     "recovered",     true  // tells Flutter this is a recovered offer
             ));
+        }
+
+        // ── Active call resume ───────────────────────────────────────────
+        // The socket dropped but the call is still ACTIVE on the server (grace window not over):
+        // tell ONLY the reconnecting session so the client can re-attach / do an ICE restart
+        // instead of starting a brand-new call.
+        List<CallSession> active = callSessionRepository.findOpenForUserOrdered(
+                userId, List.of(CallSessionStatus.ACTIVE));
+        if (!active.isEmpty()) {
+            CallSession call = active.get(0);
+            String peerId = userId.equals(call.getCallerId()) ? call.getReceiverId() : call.getCallerId();
+            log.info("[Presence] User {} reconnected with ACTIVE call {}", userId, call.getId());
+
+            SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+            headers.setSessionId(sessionId);
+            headers.setLeaveMutable(true);
+            messaging.convertAndSendToUser(userId, "/queue/signal", Map.of(
+                    "type",          "CALL_STILL_ACTIVE",
+                    "callSessionId", call.getId(),
+                    "callId",        call.getId(),
+                    "peerUserId",    peerId,
+                    "callType",      call.getCallType().name()
+            ), headers.getMessageHeaders());
         }
     }
 

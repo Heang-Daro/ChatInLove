@@ -27,6 +27,7 @@ import java.security.Principal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 @Controller
@@ -66,10 +67,11 @@ public class SignalingController {
 
         switch (msgType) {
             case "CALL_OFFER" -> handleCallOffer(callerId, callerDeviceId, targetUserId, payload);
-            case "CALL_ANSWER" -> handleCallAnswer(callerId, callerDeviceId, targetUserId, payload);
-            case "CALL_REJECT" -> handleCallReject(callerId, callerDeviceId, targetUserId, payload);
+            case "CALL_ANSWER" -> handleCallAnswer(callerId, callerDeviceId, websocketSessionId, targetUserId, payload);
+            case "CALL_REJECT" -> handleCallReject(callerId, callerDeviceId, websocketSessionId, targetUserId, payload);
             case "CALL_TAKEOVER_RESPONSE" -> handleTakeoverResponse(callerId, callerDeviceId, payload);
             case "CALL_CANCEL", "CALL_HANGUP", "CALL_ENDED" -> handleCallEnd(callerId, targetUserId, payload);
+            case "CALL_HEARTBEAT" -> handleHeartbeat(callerId, websocketSessionId, payload);
             default -> messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
         }
     }
@@ -156,56 +158,137 @@ public class SignalingController {
 
     // ── CALL_ANSWER ───────────────────────────────────────────────────────────
 
-    private void handleCallAnswer(String receiverId, String receiverDeviceId, String callerId,
-                                   Map<String, Object> payload) {
+    private void handleCallAnswer(String receiverId, String receiverDeviceId, String wsSessionId,
+                                   String claimedCallerId, Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
         if (sessionId.isBlank()) {
             sessionId = payload.getOrDefault("callId", "").toString();
         }
 
-        if (!sessionId.isBlank()) {
-            AcceptCallResult acceptResult = callPolicyService.acceptPrivateCallAtomic(sessionId, receiverId, receiverDeviceId);
-            notifyEndedCalls(acceptResult.getEndedCalls(), receiverId);
-            cancelRingingOnOtherDevices(receiverId, receiverDeviceId, sessionId, callerId);
+        // Legacy client without a session id: plain relay, nothing to arbitrate.
+        if (sessionId.isBlank()) {
+            messaging.convertAndSendToUser(claimedCallerId, "/queue/signal", payload);
+            return;
         }
 
-        messaging.convertAndSendToUser(callerId, "/queue/signal", payload);
-        if (!sessionId.isBlank()) {
-            messaging.convertAndSend("/topic/call/" + sessionId, payload);
+        AcceptCallResult acceptResult = callPolicyService.acceptPrivateCallAtomic(sessionId, receiverId, receiverDeviceId);
+
+        if (!acceptResult.isAccepted()) {
+            // Lost the race (another device answered), or the call was cancelled / expired.
+            // Tell ONLY this device. Nothing is relayed to the caller, no other call was ended,
+            // and the other devices are not told to stop ringing a second time.
+            log.info("[Signal] CALL_ANSWER from {} for {} refused: {}",
+                    receiverId, sessionId, acceptResult.getRejectReason());
+            sendToSingleDevice(receiverId, wsSessionId, Map.of(
+                    "type", "CALL_ANSWER_REJECTED",
+                    "callSessionId", sessionId,
+                    "callId", sessionId,
+                    "reason", acceptResult.getRejectReason() != null ? acceptResult.getRejectReason() : "FAILED"
+            ));
+            return;
         }
+
+        // Route to the REAL caller stored in the session, not to a client-supplied id.
+        String callerId = acceptResult.getCallSession() != null
+                ? acceptResult.getCallSession().getCallerId()
+                : claimedCallerId;
+
+        notifyEndedCalls(acceptResult.getEndedCalls(), receiverId);
+        cancelRingingOnOtherDevices(receiverId, receiverDeviceId, wsSessionId, sessionId, callerId);
+
+        messaging.convertAndSendToUser(callerId, "/queue/signal", payload);
+        messaging.convertAndSend("/topic/call/" + sessionId, payload);
     }
 
     // ── CALL_REJECT ───────────────────────────────────────────────────────────
 
-    private void handleCallReject(String receiverId, String receiverDeviceId, String callerId,
-                                   Map<String, Object> payload) {
+    private void handleCallReject(String receiverId, String receiverDeviceId, String wsSessionId,
+                                   String claimedCallerId, Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
         if (sessionId.isBlank()) {
             sessionId = payload.getOrDefault("callId", "").toString();
         }
 
-        if (!sessionId.isBlank()) {
-            callPolicyService.rejectPrivateCall(sessionId, receiverId);
-            cancelRingingOnOtherDevices(receiverId, receiverDeviceId, sessionId, callerId);
+        if (sessionId.isBlank()) {
+            messaging.convertAndSendToUser(claimedCallerId, "/queue/signal", payload);
+            return;
         }
 
+        Optional<CallSession> rejected = callPolicyService.rejectPrivateCallIfRinging(sessionId, receiverId);
+        if (rejected.isEmpty()) {
+            // Already answered / ended: a late reject from a second device must not tell the
+            // caller "rejected" while the call is live.
+            log.debug("[Signal] CALL_REJECT from {} for {} ignored (not ringing)", receiverId, sessionId);
+            return;
+        }
+
+        String callerId = rejected.get().getCallerId();
+        cancelRingingOnOtherDevices(receiverId, receiverDeviceId, wsSessionId, sessionId, callerId);
         messaging.convertAndSendToUser(callerId, "/queue/signal", payload);
     }
 
     // ── CALL_CANCEL / CALL_HANGUP ─────────────────────────────────────────────
 
-    private void handleCallEnd(String userId, String otherUserId, Map<String, Object> payload) {
+    private void handleCallEnd(String userId, String claimedOtherUserId, Map<String, Object> payload) {
         String sessionId = payload.getOrDefault("callSessionId", "").toString();
         if (sessionId.isBlank()) {
             sessionId = payload.getOrDefault("callId", "").toString();
         }
 
-        if (!sessionId.isBlank()) {
-            callPolicyService.endPrivateCall(sessionId, userId);
+        // Legacy client without a session id: keep the old plain relay.
+        if (sessionId.isBlank()) {
+            payload.put("type", "CALL_ENDED");
+            messaging.convertAndSendToUser(claimedOtherUserId, "/queue/signal", payload);
+            return;
         }
 
+        Optional<CallSession> ended = callPolicyService.endPrivateCallIfOpen(sessionId, userId);
+        if (ended.isEmpty()) {
+            // Unknown session, not a participant, or already closed (e.g. by a sweeper): no
+            // duplicate notification and no spoofed CALL_ENDED to an arbitrary user.
+            log.debug("[Signal] {} for session {} by {} ignored (nothing to end)",
+                    payload.get("type"), sessionId, userId);
+            return;
+        }
+
+        CallSession s = ended.get();
+        String peerId = userId.equals(s.getCallerId()) ? s.getReceiverId() : s.getCallerId();
+
         payload.put("type", "CALL_ENDED");
-        messaging.convertAndSendToUser(otherUserId, "/queue/signal", payload);
+        payload.put("callSessionId", s.getId());
+        payload.put("callId", s.getId());
+        payload.put("reason", "NORMAL");
+        // convertAndSendToUser reaches EVERY device of the peer, so a cancelled RINGING call
+        // stops ringing on all of the callee's devices.
+        messaging.convertAndSendToUser(peerId, "/queue/signal", payload);
+    }
+
+    // ── CALL_HEARTBEAT ────────────────────────────────────────────────────────
+
+    /**
+     * Client sends this about every 10s while a call is ACTIVE. It is NOT relayed to the peer.
+     * If the server no longer considers the call ACTIVE (ended by a sweeper, hung up elsewhere,
+     * unknown id) the sending device is told so it can tear its call down instead of sitting in a
+     * dead call.
+     */
+    private void handleHeartbeat(String userId, String wsSessionId, Map<String, Object> payload) {
+        String sessionId = payload.getOrDefault("callSessionId", "").toString();
+        if (sessionId.isBlank()) {
+            sessionId = payload.getOrDefault("callId", "").toString();
+        }
+        if (sessionId.isBlank()) return;
+
+        boolean alive = callPolicyService.recordHeartbeat(sessionId, userId);
+        if (!alive) {
+            sendToSingleDevice(userId, wsSessionId, Map.of(
+                    "type", "CALL_ENDED",
+                    "callSessionId", sessionId,
+                    "callId", sessionId,
+                    "callType", "PRIVATE",
+                    "reason", "NOT_ACTIVE",
+                    "fromUserId", "SERVER"
+            ));
+        }
     }
 
     // ── CALL_TAKEOVER_RESPONSE ────────────────────────────────────────────────
@@ -457,14 +540,24 @@ public class SignalingController {
         return websocketSessionId;
     }
 
+    /**
+     * Tells every OTHER device of the user to stop ringing.
+     * The accepting device is excluded by BOTH its app-level device id and its WebSocket session
+     * id: presence tracks WebSocket session ids, so when the client sends its own deviceId the old
+     * check never matched and the accepting device was told to stop ringing its own call.
+     */
     private void cancelRingingOnOtherDevices(String userId,
                                              String acceptedDeviceId,
+                                             String acceptedWsSessionId,
                                              String callSessionId,
                                              String peerUserId) {
-        if (acceptedDeviceId == null || acceptedDeviceId.isBlank()) return;
+        boolean noDeviceId = acceptedDeviceId == null || acceptedDeviceId.isBlank();
+        boolean noWsSession = acceptedWsSessionId == null || acceptedWsSessionId.isBlank();
+        if (noDeviceId && noWsSession) return;
 
         for (String sessionId : presenceService.getActiveSessionIds(userId)) {
-            if (acceptedDeviceId.equals(sessionId)) continue;
+            if (!noDeviceId && acceptedDeviceId.equals(sessionId)) continue;
+            if (!noWsSession && acceptedWsSessionId.equals(sessionId)) continue;
 
             SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
             headers.setSessionId(sessionId);
@@ -473,7 +566,7 @@ public class SignalingController {
                     "type", "CANCEL_RINGING",
                     "callSessionId", callSessionId,
                     "peerUserId", peerUserId,
-                    "acceptedByDeviceId", acceptedDeviceId
+                    "acceptedByDeviceId", noDeviceId ? acceptedWsSessionId : acceptedDeviceId
             ), headers.getMessageHeaders());
         }
     }

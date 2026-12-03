@@ -70,6 +70,14 @@ public class CallSession {
     @Column(name = "end_reason")
     private CallEndReason endReason;
 
+    /** Last CALL_HEARTBEAT received from the caller while the call is ACTIVE. */
+    @Column(name = "caller_heartbeat_at")
+    private LocalDateTime callerHeartbeatAt;
+
+    /** Last CALL_HEARTBEAT received from the receiver while the call is ACTIVE. */
+    @Column(name = "receiver_heartbeat_at")
+    private LocalDateTime receiverHeartbeatAt;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now(ZoneOffset.UTC);

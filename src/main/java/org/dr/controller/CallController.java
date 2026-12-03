@@ -67,6 +67,17 @@ public class CallController {
 
         String deviceId = request != null ? request.getDeviceId() : null;
         AcceptCallResult result = callPolicyService.acceptPrivateCallAtomic(sessionId, calleeId, deviceId);
+
+        if (!result.isAccepted()) {
+            // Another device answered first, or the call was cancelled / expired.
+            // Nothing was changed, so do NOT signal the caller or the other devices.
+            Map<String, Object> refused = new HashMap<>();
+            refused.put("status", "REJECTED");
+            refused.put("callSessionId", sessionId);
+            refused.put("reason", result.getRejectReason() != null ? result.getRejectReason() : "FAILED");
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(refused);
+        }
+
         notifyEndedCalls(result.getEndedCalls(), calleeId);
 
         CallSession accepted = result.getCallSession() != null ? result.getCallSession() : session;
@@ -119,7 +130,12 @@ public class CallController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
-        callPolicyService.rejectPrivateCall(sessionId, calleeId);
+        Optional<CallSession> rejected = callPolicyService.rejectPrivateCallIfRinging(sessionId, calleeId);
+        if (rejected.isEmpty()) {
+            // Already answered / ended: a late reject must not tell the caller "rejected".
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("status", "NOT_RINGING", "callSessionId", sessionId));
+        }
         cancelRingingOnOtherDevices(calleeId, deviceId, sessionId, session.getCallerId());
 
         Map<String, Object> signal = new HashMap<>();
@@ -159,7 +175,12 @@ public class CallController {
             if (!userId.equals(s.getCallerId()) && !userId.equals(s.getReceiverId())) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
             }
-            callPolicyService.endPrivateCall(callId, userId);
+            Optional<CallSession> ended = callPolicyService.endPrivateCallIfOpen(callId, userId);
+            if (ended.isEmpty()) {
+                // Already closed (hang-up from the other side, sweeper, ...): idempotent success,
+                // no duplicate CALL_ENDED.
+                return ResponseEntity.ok(Map.of("status", "ENDED"));
+            }
             String targetId = s.getCallerId().equals(userId) ? s.getReceiverId() : s.getCallerId();
 
             Map<String, Object> signal = Map.of(

@@ -3,6 +3,9 @@ target/
 uploads/
 *.log
 .DS_Store
+.env
+.env.*
+!.env.example
 src/main/resources/firebase-service-account.json
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/

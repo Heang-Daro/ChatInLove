@@ -3,6 +3,8 @@ target/
 .mvn/
 uploads/
 *.log
+.env
+.env.*
 .settings/
 .project
 .classpath

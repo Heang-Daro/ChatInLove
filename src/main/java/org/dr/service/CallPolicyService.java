@@ -11,6 +11,7 @@ import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 import org.dr.repository.CallSessionRepository;
 import org.dr.repository.GroupCallSessionRepository;
+import org.dr.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,8 +19,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -31,57 +30,57 @@ public class CallPolicyService {
 
     private final CallSessionRepository callSessionRepo;
     private final GroupCallSessionRepository groupCallSessionRepo;
+    private final UserRepository userRepository;
     private final CallProperties callProperties;
 
-    private final Map<String, ReentrantLock> userLocks = new ConcurrentHashMap<>();
     private final Map<String, PendingTakeover> pendingTakeoversByRequestId = new ConcurrentHashMap<>();
     private final Map<String, String> pendingTakeoversByUserId = new ConcurrentHashMap<>();
 
-    // ── Locking Helpers ────────────────────────────────────────────────────────
+    // ── Locking ────────────────────────────────────────────────────────────────
 
-    public ReentrantLock getLockForUser(String userId) {
-        return userLocks.computeIfAbsent(userId, k -> new ReentrantLock());
-    }
-
-    public <T> T withUserLock(String userId, Supplier<T> supplier) {
-        ReentrantLock lock = getLockForUser(userId);
-        lock.lock();
-        try {
-            return supplier.get();
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    public <T> T withUserLocks(String userA, String userB, Supplier<T> supplier) {
-        if (userA == null || userB == null || userA.equals(userB)) {
-            return withUserLock(userA != null ? userA : userB, supplier);
-        }
-        List<String> sortedUsers = new ArrayList<>(List.of(userA, userB));
-        Collections.sort(sortedUsers);
-        ReentrantLock lock1 = getLockForUser(sortedUsers.get(0));
-        ReentrantLock lock2 = getLockForUser(sortedUsers.get(1));
-
-        lock1.lock();
-        lock2.lock();
-        try {
-            return supplier.get();
-        } finally {
-            lock2.unlock();
-            lock1.unlock();
+    /**
+     * Serialises all call-policy decisions for the given users.
+     *
+     * Uses a database row lock (SELECT ... FOR UPDATE on the users rows, in id order) instead of
+     * an in-JVM ReentrantLock. Two reasons:
+     *  1. A JVM lock was released when the lambda returned, but the surrounding @Transactional
+     *     only commits AFTER the method returns, so another thread could read stale data in that
+     *     window. A row lock is held until commit/rollback.
+     *  2. It also works when more than one application instance is running.
+     *
+     * MUST be called from inside a transaction (all callers below are @Transactional).
+     */
+    private void lockUsers(String... userIds) {
+        List<String> sorted = Arrays.stream(userIds)
+                .filter(Objects::nonNull)
+                .filter(s -> !s.isBlank())
+                .distinct()
+                .sorted()
+                .toList();
+        if (!sorted.isEmpty()) {
+            userRepository.lockByIds(sorted);
         }
     }
 
     // ── Unified Lookup ─────────────────────────────────────────────────────────
 
+    /** A RINGING call past its ring window is dead even if the sweeper has not marked it MISSED yet. */
+    private static boolean isLive(CallSession c, LocalDateTime now) {
+        return c.getStatus() != CallSessionStatus.RINGING
+                || c.getExpiresAt() == null
+                || c.getExpiresAt().isAfter(now);
+    }
+
     @Transactional(readOnly = true)
     public Optional<OpenCallInfo> findUserActiveOrRingingCall(String userId) {
         if (userId == null || userId.isBlank()) return Optional.empty();
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
         List<CallSession> privateCalls = callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES);
-        if (!privateCalls.isEmpty()) {
-            CallSession c = privateCalls.get(0);
-            return Optional.of(OpenCallInfo.fromPrivate(c, userId));
+        for (CallSession c : privateCalls) {
+            if (isLive(c, now)) {
+                return Optional.of(OpenCallInfo.fromPrivate(c, userId));
+            }
         }
 
         List<GroupCallSession> groupCalls = groupCallSessionRepo.findOpenByUserId(userId, OPEN_STATUSES);
@@ -96,11 +95,14 @@ public class CallPolicyService {
     @Transactional(readOnly = true)
     public List<OpenCallInfo> findAllOpenCallsForUser(String userId) {
         if (userId == null || userId.isBlank()) return List.of();
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
         List<OpenCallInfo> result = new ArrayList<>();
         List<CallSession> privateCalls = callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES);
         for (CallSession c : privateCalls) {
-            result.add(OpenCallInfo.fromPrivate(c, userId));
+            if (isLive(c, now)) {
+                result.add(OpenCallInfo.fromPrivate(c, userId));
+            }
         }
         List<GroupCallSession> groupCalls = groupCallSessionRepo.findOpenByUserId(userId, OPEN_STATUSES);
         for (GroupCallSession g : groupCalls) {
@@ -118,80 +120,86 @@ public class CallPolicyService {
                                                   String receiverId,
                                                   String sdpOffer,
                                                   String callType) {
-        return withUserLocks(callerId, receiverId, () -> {
-            // 1. Private glare handling: check if B already has a RINGING call to A FIRST
-            List<CallSession> reverseRinging = callSessionRepo.findPrivateCallsByDirectionAndStatus(
-                    receiverId, callerId, CallSessionStatus.RINGING);
+        lockUsers(callerId, receiverId);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
-            if (!reverseRinging.isEmpty()) {
-                CallSession existing = reverseRinging.get(0);
-                existing.setStatus(CallSessionStatus.ACTIVE);
-                existing.setAnsweredAt(LocalDateTime.now(ZoneOffset.UTC));
-                existing.setReceiverDeviceId(callerDeviceId);
-                CallSession saved = callSessionRepo.save(existing);
+        // 1. Private glare handling: check if B already has a live RINGING call to A FIRST
+        List<CallSession> reverseRinging = callSessionRepo.findPrivateCallsByDirectionAndStatus(
+                receiverId, callerId, CallSessionStatus.RINGING);
+        CallSession reverse = reverseRinging.stream()
+                .filter(c -> c.getExpiresAt() == null || c.getExpiresAt().isAfter(now))
+                .findFirst()
+                .orElse(null);
 
-                return InitiateCallResult.builder()
-                        .outcome(InitiateCallResult.Outcome.GLARE_MERGED)
-                        .callSession(saved)
-                        .build();
-            }
-
-            // 2. Check if caller already has an open call
-            Optional<OpenCallInfo> callerOpenOpt = findUserActiveOrRingingCall(callerId);
-            if (callerOpenOpt.isPresent()) {
-                OpenCallInfo callerOpen = callerOpenOpt.get();
-                if (isSameDevice(callerDeviceId, callerOpen.getActiveDeviceId())) {
-                    return InitiateCallResult.builder()
-                            .outcome(InitiateCallResult.Outcome.OUTGOING_CALL_BLOCKED)
-                            .blockReason("OUTGOING_CALL_BLOCKED")
-                            .existingCallId(callerOpen.getCallId())
-                            .build();
-                } else {
-                    // Multi-device takeover request
-                    PendingTakeover takeover = createPendingTakeover(
-                            callerId,
-                            callerDeviceId,
-                            callerOpen.getActiveDeviceId(),
-                            callerOpen.getCallId(),
-                            callerOpen.getCallType(),
-                            "PRIVATE",
-                            callType,
-                            receiverId,
-                            sdpOffer
-                    );
-                    return InitiateCallResult.builder()
-                            .outcome(InitiateCallResult.Outcome.TAKEOVER_PENDING)
-                            .pendingTakeover(takeover)
-                            .existingCallId(callerOpen.getCallId())
-                            .build();
-                }
-            }
-
-            // 3. Incoming Call Waiting check: check if receiver B is busy
-            Optional<OpenCallInfo> receiverOpenOpt = findUserActiveOrRingingCall(receiverId);
-            boolean isCallWaiting = receiverOpenOpt.isPresent();
-            String existingCallIdForReceiver = receiverOpenOpt.map(OpenCallInfo::getCallId).orElse(null);
-
-            // 4. Create new private CallSession
-            CallSession session = CallSession.builder()
-                    .callerId(callerId)
-                    .callerDeviceId(callerDeviceId)
-                    .receiverId(receiverId)
-                    .sdpOffer(sdpOffer)
-                    .status(CallSessionStatus.RINGING)
-                    .callType(CallType.valueOf(callType.toUpperCase()))
-                    .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(callProperties.getRingingTimeoutSeconds()))
-                    .build();
-
-            CallSession saved = callSessionRepo.save(session);
+        if (reverse != null) {
+            reverse.setStatus(CallSessionStatus.ACTIVE);
+            reverse.setAnsweredAt(now);
+            reverse.setReceiverDeviceId(callerDeviceId);
+            reverse.setCallerHeartbeatAt(now);
+            reverse.setReceiverHeartbeatAt(now);
+            CallSession saved = callSessionRepo.save(reverse);
 
             return InitiateCallResult.builder()
-                    .outcome(InitiateCallResult.Outcome.CREATED)
+                    .outcome(InitiateCallResult.Outcome.GLARE_MERGED)
                     .callSession(saved)
-                    .isCallWaiting(isCallWaiting)
-                    .existingCallId(existingCallIdForReceiver)
                     .build();
-        });
+        }
+
+        // 2. Check if caller already has an open call
+        Optional<OpenCallInfo> callerOpenOpt = findUserActiveOrRingingCall(callerId);
+        if (callerOpenOpt.isPresent()) {
+            OpenCallInfo callerOpen = callerOpenOpt.get();
+            if (isSameDevice(callerDeviceId, callerOpen.getActiveDeviceId())) {
+                return InitiateCallResult.builder()
+                        .outcome(InitiateCallResult.Outcome.OUTGOING_CALL_BLOCKED)
+                        .blockReason("OUTGOING_CALL_BLOCKED")
+                        .existingCallId(callerOpen.getCallId())
+                        .build();
+            } else {
+                // Multi-device takeover request
+                PendingTakeover takeover = createPendingTakeover(
+                        callerId,
+                        callerDeviceId,
+                        callerOpen.getActiveDeviceId(),
+                        callerOpen.getCallId(),
+                        callerOpen.getCallType(),
+                        "PRIVATE",
+                        callType,
+                        receiverId,
+                        sdpOffer
+                );
+                return InitiateCallResult.builder()
+                        .outcome(InitiateCallResult.Outcome.TAKEOVER_PENDING)
+                        .pendingTakeover(takeover)
+                        .existingCallId(callerOpen.getCallId())
+                        .build();
+            }
+        }
+
+        // 3. Incoming Call Waiting check: check if receiver B is busy
+        Optional<OpenCallInfo> receiverOpenOpt = findUserActiveOrRingingCall(receiverId);
+        boolean isCallWaiting = receiverOpenOpt.isPresent();
+        String existingCallIdForReceiver = receiverOpenOpt.map(OpenCallInfo::getCallId).orElse(null);
+
+        // 4. Create new private CallSession
+        CallSession session = CallSession.builder()
+                .callerId(callerId)
+                .callerDeviceId(callerDeviceId)
+                .receiverId(receiverId)
+                .sdpOffer(sdpOffer)
+                .status(CallSessionStatus.RINGING)
+                .callType(CallType.valueOf(callType.toUpperCase()))
+                .expiresAt(now.plusSeconds(callProperties.getRingingTimeoutSeconds()))
+                .build();
+
+        CallSession saved = callSessionRepo.save(session);
+
+        return InitiateCallResult.builder()
+                .outcome(InitiateCallResult.Outcome.CREATED)
+                .callSession(saved)
+                .isCallWaiting(isCallWaiting)
+                .existingCallId(existingCallIdForReceiver)
+                .build();
     }
 
     // ── Group Call Initiation ──────────────────────────────────────────────────
@@ -201,127 +209,169 @@ public class CallPolicyService {
                                                       String callerId,
                                                       String callerDeviceId,
                                                       String callType) {
-        return withUserLock(callerId, () -> {
-            // Check if caller already has an open call
-            Optional<OpenCallInfo> callerOpenOpt = findUserActiveOrRingingCall(callerId);
-            if (callerOpenOpt.isPresent()) {
-                OpenCallInfo callerOpen = callerOpenOpt.get();
-                if (isSameDevice(callerDeviceId, callerOpen.getActiveDeviceId())) {
-                    return InitiateGroupCallResult.builder()
-                            .outcome(InitiateGroupCallResult.Outcome.OUTGOING_CALL_BLOCKED)
-                            .blockReason("OUTGOING_CALL_BLOCKED")
-                            .build();
-                } else {
-                    PendingTakeover takeover = createPendingTakeover(
-                            callerId,
-                            callerDeviceId,
-                            callerOpen.getActiveDeviceId(),
-                            callerOpen.getCallId(),
-                            callerOpen.getCallType(),
-                            "GROUP",
-                            callType,
-                            conversationId,
-                            null
-                    );
-                    return InitiateGroupCallResult.builder()
-                            .outcome(InitiateGroupCallResult.Outcome.TAKEOVER_PENDING)
-                            .pendingTakeover(takeover)
-                            .build();
-                }
-            }
+        lockUsers(callerId);
 
-            // Check existing active group call for conversation
-            Optional<GroupCallSession> existingOpt = groupCallSessionRepo
-                    .findFirstByConversationIdAndStatusOrderByCreatedAtDesc(conversationId, CallSessionStatus.ACTIVE);
-
-            if (existingOpt.isPresent()) {
-                GroupCallSession live = existingOpt.get();
-                live.getActiveParticipantIds().add(callerId);
-                if (callerDeviceId != null && !callerDeviceId.isBlank()) {
-                    live.getActiveParticipantDeviceIds().put(callerId, callerDeviceId);
-                }
-                GroupCallSession saved = groupCallSessionRepo.save(live);
+        // Check if caller already has an open call
+        Optional<OpenCallInfo> callerOpenOpt = findUserActiveOrRingingCall(callerId);
+        if (callerOpenOpt.isPresent()) {
+            OpenCallInfo callerOpen = callerOpenOpt.get();
+            if (isSameDevice(callerDeviceId, callerOpen.getActiveDeviceId())) {
                 return InitiateGroupCallResult.builder()
-                        .outcome(InitiateGroupCallResult.Outcome.REUSED)
-                        .groupCallSession(saved)
+                        .outcome(InitiateGroupCallResult.Outcome.OUTGOING_CALL_BLOCKED)
+                        .blockReason("OUTGOING_CALL_BLOCKED")
+                        .build();
+            } else {
+                PendingTakeover takeover = createPendingTakeover(
+                        callerId,
+                        callerDeviceId,
+                        callerOpen.getActiveDeviceId(),
+                        callerOpen.getCallId(),
+                        callerOpen.getCallType(),
+                        "GROUP",
+                        callType,
+                        conversationId,
+                        null
+                );
+                return InitiateGroupCallResult.builder()
+                        .outcome(InitiateGroupCallResult.Outcome.TAKEOVER_PENDING)
+                        .pendingTakeover(takeover)
+                        .build();
+            }
+        }
+
+        // Check existing active group call for conversation
+        Optional<GroupCallSession> existingOpt = groupCallSessionRepo
+                .findFirstByConversationIdAndStatusOrderByCreatedAtDesc(conversationId, CallSessionStatus.ACTIVE);
+
+        if (existingOpt.isPresent()) {
+            GroupCallSession live = existingOpt.get();
+            live.getActiveParticipantIds().add(callerId);
+            if (callerDeviceId != null && !callerDeviceId.isBlank()) {
+                live.getActiveParticipantDeviceIds().put(callerId, callerDeviceId);
+            }
+            GroupCallSession saved = groupCallSessionRepo.save(live);
+            return InitiateGroupCallResult.builder()
+                    .outcome(InitiateGroupCallResult.Outcome.REUSED)
+                    .groupCallSession(saved)
+                    .build();
+        }
+
+        // Create new group call session
+        GroupCallSession session = GroupCallSession.builder()
+                .conversationId(conversationId)
+                .callerId(callerId)
+                .callerDeviceId(callerDeviceId)
+                .status(CallSessionStatus.ACTIVE)
+                .callType(CallType.valueOf(callType.toUpperCase()))
+                .build();
+
+        session.getActiveParticipantIds().add(callerId);
+        if (callerDeviceId != null && !callerDeviceId.isBlank()) {
+            session.getActiveParticipantDeviceIds().put(callerId, callerDeviceId);
+        }
+
+        GroupCallSession saved = groupCallSessionRepo.save(session);
+        return InitiateGroupCallResult.builder()
+                .outcome(InitiateGroupCallResult.Outcome.CREATED)
+                .groupCallSession(saved)
+                .build();
+    }
+
+    // ── Atomic Accept-then-End-Others (Private Call) ───────────────────────────
+
+    /**
+     * First-wins accept.
+     *
+     * Order matters: the RINGING -> ACTIVE transition is attempted FIRST. The user's other open
+     * calls are ended ONLY if this request really won. Previously the other calls were ended
+     * before the accept was attempted, so accepting an expired / cancelled / already-answered
+     * call silently killed the user's current call.
+     */
+    @Transactional
+    public AcceptCallResult acceptPrivateCallAtomic(String sessionId, String receiverId, String receiverDeviceId) {
+        lockUsers(receiverId);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+
+        int updated = callSessionRepo.markAccepted(
+                sessionId,
+                receiverId,
+                CallSessionStatus.RINGING,
+                CallSessionStatus.ACTIVE,
+                now,
+                receiverDeviceId);
+
+        CallSession session = callSessionRepo.findById(sessionId).orElse(null);
+
+        if (updated == 0) {
+            // Idempotent retry from the very same device that already won.
+            if (session != null
+                    && session.getStatus() == CallSessionStatus.ACTIVE
+                    && receiverId.equals(session.getReceiverId())
+                    && receiverDeviceId != null && !receiverDeviceId.isBlank()
+                    && receiverDeviceId.equals(session.getReceiverDeviceId())) {
+                return AcceptCallResult.builder()
+                        .callSession(session)
+                        .endedCalls(List.of())
+                        .accepted(true)
                         .build();
             }
 
-            // Create new group call session
-            GroupCallSession session = GroupCallSession.builder()
-                    .conversationId(conversationId)
-                    .callerId(callerId)
-                    .callerDeviceId(callerDeviceId)
-                    .status(CallSessionStatus.ACTIVE)
-                    .callType(CallType.valueOf(callType.toUpperCase()))
-                    .build();
-
-            session.getActiveParticipantIds().add(callerId);
-            if (callerDeviceId != null && !callerDeviceId.isBlank()) {
-                session.getActiveParticipantDeviceIds().put(callerId, callerDeviceId);
+            String reason;
+            if (session == null) {
+                reason = "NOT_FOUND";
+            } else if (!receiverId.equals(session.getReceiverId())) {
+                reason = "NOT_RECEIVER";
+            } else if (session.getStatus() == CallSessionStatus.ACTIVE) {
+                reason = "ALREADY_ANSWERED";          // another device won
+            } else {
+                reason = "CALL_NO_LONGER_AVAILABLE";  // ended / missed / cancelled / expired
             }
-
-            GroupCallSession saved = groupCallSessionRepo.save(session);
-            return InitiateGroupCallResult.builder()
-                    .outcome(InitiateGroupCallResult.Outcome.CREATED)
-                    .groupCallSession(saved)
-                    .build();
-        });
-    }
-
-    // ── Atomic End-and-Accept (Private Call) ───────────────────────────────────
-
-    @Transactional
-    public AcceptCallResult acceptPrivateCallAtomic(String sessionId, String receiverId, String receiverDeviceId) {
-        return withUserLock(receiverId, () -> {
-            List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(receiverId, sessionId, CallEndReason.NORMAL);
-
-            callSessionRepo.markAccepted(
-                    sessionId,
-                    receiverId,
-                    CallSessionStatus.RINGING,
-                    CallSessionStatus.ACTIVE,
-                    LocalDateTime.now(ZoneOffset.UTC),
-                    receiverDeviceId);
-
-            CallSession session = callSessionRepo.findById(sessionId).orElse(null);
             return AcceptCallResult.builder()
                     .callSession(session)
-                    .endedCalls(endedCalls)
+                    .endedCalls(List.of())
+                    .accepted(false)
+                    .rejectReason(reason)
                     .build();
-        });
+        }
+
+        List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(receiverId, sessionId, CallEndReason.NORMAL);
+        return AcceptCallResult.builder()
+                .callSession(session)
+                .endedCalls(endedCalls)
+                .accepted(true)
+                .build();
     }
 
     // ── Atomic End-and-Join (Group Call) ──────────────────────────────────────
 
     @Transactional
     public JoinGroupCallResult joinGroupCallAtomic(String sessionId, String userId, String userDeviceId) {
-        return withUserLock(userId, () -> {
-            List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(userId, sessionId, CallEndReason.NORMAL);
+        lockUsers(userId);
 
-            Optional<GroupCallSession> sessionOpt = groupCallSessionRepo.findById(sessionId);
-            if (sessionOpt.isEmpty()) {
-                return JoinGroupCallResult.builder()
-                        .groupCallSession(null)
-                        .endedCalls(endedCalls)
-                        .build();
-            }
+        List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(userId, sessionId, CallEndReason.NORMAL);
 
-            GroupCallSession g = sessionOpt.get();
-            g.getActiveParticipantIds().add(userId);
-            if (userDeviceId != null && !userDeviceId.isBlank()) {
-                g.getActiveParticipantDeviceIds().put(userId, userDeviceId);
-            }
-            if (userId.equals(g.getCallerId())) {
-                g.setCallerDeviceId(userDeviceId);
-            }
-            GroupCallSession saved = groupCallSessionRepo.save(g);
-
+        Optional<GroupCallSession> sessionOpt = groupCallSessionRepo.findById(sessionId);
+        if (sessionOpt.isEmpty()) {
             return JoinGroupCallResult.builder()
-                    .groupCallSession(saved)
+                    .groupCallSession(null)
                     .endedCalls(endedCalls)
                     .build();
-        });
+        }
+
+        GroupCallSession g = sessionOpt.get();
+        g.getActiveParticipantIds().add(userId);
+        if (userDeviceId != null && !userDeviceId.isBlank()) {
+            g.getActiveParticipantDeviceIds().put(userId, userDeviceId);
+        }
+        if (userId.equals(g.getCallerId())) {
+            g.setCallerDeviceId(userDeviceId);
+        }
+        GroupCallSession saved = groupCallSessionRepo.save(g);
+
+        return JoinGroupCallResult.builder()
+                .groupCallSession(saved)
+                .endedCalls(endedCalls)
+                .build();
     }
 
     // ── End Open Calls for User ────────────────────────────────────────────────
@@ -385,44 +435,111 @@ public class CallPolicyService {
 
     // ── Single Call Ending & Rejection ─────────────────────────────────────────
 
+    /**
+     * Ends a private call on behalf of a participant.
+     *
+     * @return the session ONLY if this call actually moved it to ENDED. Empty when the session
+     *         does not exist, the user is not a participant, or it was already closed (so callers
+     *         do not send duplicate / spoofed CALL_ENDED signals).
+     */
     @Transactional
-    public Optional<CallSession> endPrivateCall(String sessionId, String userId) {
-        return callSessionRepo.findById(sessionId).map(s -> {
-            if (!s.getCallerId().equals(userId) && !s.getReceiverId().equals(userId)) return s;
-            int updated = callSessionRepo.endIfOpen(
-                    sessionId,
-                    OPEN_STATUSES,
-                    CallSessionStatus.ENDED,
-                    CallEndReason.NORMAL,
-                    LocalDateTime.now(ZoneOffset.UTC),
-                    userId);
-            if (updated > 0) {
-                s.setStatus(CallSessionStatus.ENDED);
-                s.setEndReason(CallEndReason.NORMAL);
-                s.setEndedAt(LocalDateTime.now(ZoneOffset.UTC));
-            }
-            return s;
-        });
+    public Optional<CallSession> endPrivateCallIfOpen(String sessionId, String userId) {
+        Optional<CallSession> found = callSessionRepo.findById(sessionId);
+        if (found.isEmpty()) return Optional.empty();
+        CallSession s = found.get();
+        if (!userId.equals(s.getCallerId()) && !userId.equals(s.getReceiverId())) return Optional.empty();
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        int updated = callSessionRepo.endIfOpen(
+                sessionId,
+                OPEN_STATUSES,
+                CallSessionStatus.ENDED,
+                CallEndReason.NORMAL,
+                now,
+                userId);
+        if (updated == 0) return Optional.empty();
+
+        s.setStatus(CallSessionStatus.ENDED);
+        s.setEndReason(CallEndReason.NORMAL);
+        s.setEndedAt(now);
+        return Optional.of(s);
     }
 
+    /**
+     * Rejects a RINGING call.
+     *
+     * @return the session ONLY if it was still RINGING and is now rejected. Empty if it was already
+     *         answered / ended (so a late "reject" from a second device never cancels a live call).
+     */
     @Transactional
-    public Optional<CallSession> rejectPrivateCall(String sessionId, String receiverId) {
-        return callSessionRepo.findById(sessionId).map(s -> {
-            if (!s.getReceiverId().equals(receiverId)) return s;
-            int updated = callSessionRepo.endIfOpen(
-                    sessionId,
-                    List.of(CallSessionStatus.RINGING),
-                    CallSessionStatus.ENDED,
-                    CallEndReason.REJECTED,
-                    LocalDateTime.now(ZoneOffset.UTC),
-                    receiverId);
-            if (updated > 0) {
-                s.setStatus(CallSessionStatus.ENDED);
-                s.setEndReason(CallEndReason.REJECTED);
-                s.setEndedAt(LocalDateTime.now(ZoneOffset.UTC));
-            }
-            return s;
-        });
+    public Optional<CallSession> rejectPrivateCallIfRinging(String sessionId, String receiverId) {
+        Optional<CallSession> found = callSessionRepo.findById(sessionId);
+        if (found.isEmpty()) return Optional.empty();
+        CallSession s = found.get();
+        if (!receiverId.equals(s.getReceiverId())) return Optional.empty();
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        int updated = callSessionRepo.endIfOpen(
+                sessionId,
+                List.of(CallSessionStatus.RINGING),
+                CallSessionStatus.ENDED,
+                CallEndReason.REJECTED,
+                now,
+                receiverId);
+        if (updated == 0) return Optional.empty();
+
+        s.setStatus(CallSessionStatus.ENDED);
+        s.setEndReason(CallEndReason.REJECTED);
+        s.setEndedAt(now);
+        return Optional.of(s);
+    }
+
+    /**
+     * System-initiated end (sweepers: disconnect grace, heartbeat timeout).
+     *
+     * @return the session if this call ended it; empty if it was already closed by someone else.
+     */
+    @Transactional
+    public Optional<CallSession> endCallBySystem(String sessionId, CallEndReason reason) {
+        Optional<CallSession> found = callSessionRepo.findById(sessionId);
+        if (found.isEmpty()) return Optional.empty();
+        CallSession s = found.get();
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        int updated = callSessionRepo.endOpenById(
+                sessionId, OPEN_STATUSES, CallSessionStatus.ENDED, reason, now);
+        if (updated == 0) return Optional.empty();
+
+        s.setStatus(CallSessionStatus.ENDED);
+        s.setEndReason(reason);
+        s.setEndedAt(now);
+        return Optional.of(s);
+    }
+
+    // ── Heartbeat ──────────────────────────────────────────────────────────────
+
+    /**
+     * Records a CALL_HEARTBEAT from a participant of an ACTIVE call.
+     *
+     * @return false if the call is not ACTIVE any more (ended, missed, unknown, or the user is not
+     *         a participant). The caller should tell the client to tear its call down.
+     */
+    @Transactional
+    public boolean recordHeartbeat(String sessionId, String userId) {
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        int n = callSessionRepo.touchCallerHeartbeat(sessionId, userId, CallSessionStatus.ACTIVE, now);
+        n += callSessionRepo.touchReceiverHeartbeat(sessionId, userId, CallSessionStatus.ACTIVE, now);
+        return n > 0;
+    }
+
+    /** Ends every ACTIVE call where a participant has been silent since before {@code cutoff}. */
+    @Transactional
+    public List<CallSession> endStaleActiveCalls(LocalDateTime cutoff) {
+        List<CallSession> ended = new ArrayList<>();
+        for (CallSession c : callSessionRepo.findStaleActive(CallSessionStatus.ACTIVE, cutoff)) {
+            endCallBySystem(c.getId(), CallEndReason.DISCONNECTED).ifPresent(ended::add);
+        }
+        return ended;
     }
 
     @Transactional
@@ -499,93 +616,126 @@ public class CallPolicyService {
         }
     }
 
-    @Transactional
-    public TakeoverApprovalResult approveTakeover(String requestId, String userId, String respondingDeviceId) {
-        return withUserLock(userId, () -> {
-            Optional<PendingTakeover> takeoverOpt = getPendingTakeover(requestId);
-            if (takeoverOpt.isEmpty()) {
-                return TakeoverApprovalResult.builder()
-                        .approved(false)
-                        .requestId(requestId)
-                        .reason("TAKEOVER_NOT_FOUND_OR_EXPIRED")
-                        .build();
-            }
-
-            PendingTakeover takeover = takeoverOpt.get();
-            if (!takeover.getUserId().equals(userId)) {
-                return TakeoverApprovalResult.builder()
-                        .approved(false)
-                        .requestId(requestId)
-                        .reason("UNAUTHORIZED_TAKEOVER_USER")
-                        .build();
-            }
-
-            removePendingTakeover(requestId);
-
-            // 1. Atomically end old open call for userId
-            List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(userId, null, CallEndReason.TAKEOVER);
-
-            // 2. Start the new requested call
-            if ("PRIVATE".equalsIgnoreCase(takeover.getNewCallType())) {
-                InitiateCallResult initResult = initiatePrivateCall(
-                        userId,
-                        takeover.getRequestingDeviceId(),
-                        takeover.getTargetId(),
-                        takeover.getSdpOffer(),
-                        takeover.getMediaType() != null ? takeover.getMediaType() : "AUDIO"
-                );
-
-                String newCallId = initResult.getCallSession() != null ? initResult.getCallSession().getId() : null;
-                return TakeoverApprovalResult.builder()
-                        .approved(true)
-                        .requestId(requestId)
-                        .activeCallId(takeover.getExistingCallId())
-                        .newCallId(newCallId)
-                        .newPrivateCallSession(initResult.getCallSession())
-                        .endedCalls(endedCalls)
-                        .build();
-            } else {
-                InitiateGroupCallResult initResult = initiateGroupCall(
-                        takeover.getTargetId(),
-                        userId,
-                        takeover.getRequestingDeviceId(),
-                        takeover.getMediaType() != null ? takeover.getMediaType() : "AUDIO"
-                );
-
-                String newCallId = initResult.getGroupCallSession() != null ? initResult.getGroupCallSession().getId() : null;
-                return TakeoverApprovalResult.builder()
-                        .approved(true)
-                        .requestId(requestId)
-                        .activeCallId(takeover.getExistingCallId())
-                        .newCallId(newCallId)
-                        .newGroupCallSession(initResult.getGroupCallSession())
-                        .endedCalls(endedCalls)
-                        .build();
-            }
-        });
+    /**
+     * Atomically claims a pending takeover: whoever removes it from the map first wins, so
+     * approve / deny / expiry can never all act on the same request.
+     */
+    private Optional<PendingTakeover> claimPendingTakeover(String requestId) {
+        if (requestId == null) return Optional.empty();
+        PendingTakeover takeover = pendingTakeoversByRequestId.remove(requestId);
+        if (takeover == null) return Optional.empty();
+        pendingTakeoversByUserId.remove(takeover.getUserId(), requestId);
+        if (System.currentTimeMillis() > takeover.getExpiresAtMillis()) {
+            return Optional.empty();
+        }
+        return Optional.of(takeover);
     }
 
-    public TakeoverApprovalResult denyTakeover(String requestId, String userId, String respondingDeviceId) {
-        return withUserLock(userId, () -> {
-            Optional<PendingTakeover> takeoverOpt = getPendingTakeover(requestId);
-            if (takeoverOpt.isEmpty()) {
-                return TakeoverApprovalResult.builder()
-                        .approved(false)
-                        .requestId(requestId)
-                        .reason("TAKEOVER_NOT_FOUND_OR_EXPIRED")
-                        .build();
-            }
+    @Transactional
+    public TakeoverApprovalResult approveTakeover(String requestId, String userId, String respondingDeviceId) {
+        lockUsers(userId);
 
-            PendingTakeover takeover = takeoverOpt.get();
-            removePendingTakeover(requestId);
-
+        Optional<PendingTakeover> peek = getPendingTakeover(requestId);
+        if (peek.isEmpty()) {
             return TakeoverApprovalResult.builder()
                     .approved(false)
                     .requestId(requestId)
-                    .activeCallId(takeover.getExistingCallId())
-                    .reason("TAKEOVER_DENIED")
+                    .reason("TAKEOVER_NOT_FOUND_OR_EXPIRED")
                     .build();
-        });
+        }
+        if (!peek.get().getUserId().equals(userId)) {
+            // Do NOT claim it: a different user must not be able to burn someone else's request.
+            return TakeoverApprovalResult.builder()
+                    .approved(false)
+                    .requestId(requestId)
+                    .reason("UNAUTHORIZED_TAKEOVER_USER")
+                    .build();
+        }
+
+        Optional<PendingTakeover> claimed = claimPendingTakeover(requestId);
+        if (claimed.isEmpty()) {
+            return TakeoverApprovalResult.builder()
+                    .approved(false)
+                    .requestId(requestId)
+                    .reason("TAKEOVER_NOT_FOUND_OR_EXPIRED")
+                    .build();
+        }
+        PendingTakeover takeover = claimed.get();
+
+        // 1. Atomically end old open call for userId
+        List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(userId, null, CallEndReason.TAKEOVER);
+
+        // 2. Start the new requested call
+        if ("PRIVATE".equalsIgnoreCase(takeover.getNewCallType())) {
+            InitiateCallResult initResult = initiatePrivateCall(
+                    userId,
+                    takeover.getRequestingDeviceId(),
+                    takeover.getTargetId(),
+                    takeover.getSdpOffer(),
+                    takeover.getMediaType() != null ? takeover.getMediaType() : "AUDIO"
+            );
+
+            String newCallId = initResult.getCallSession() != null ? initResult.getCallSession().getId() : null;
+            return TakeoverApprovalResult.builder()
+                    .approved(true)
+                    .requestId(requestId)
+                    .activeCallId(takeover.getExistingCallId())
+                    .newCallId(newCallId)
+                    .newPrivateCallSession(initResult.getCallSession())
+                    .endedCalls(endedCalls)
+                    .build();
+        } else {
+            InitiateGroupCallResult initResult = initiateGroupCall(
+                    takeover.getTargetId(),
+                    userId,
+                    takeover.getRequestingDeviceId(),
+                    takeover.getMediaType() != null ? takeover.getMediaType() : "AUDIO"
+            );
+
+            String newCallId = initResult.getGroupCallSession() != null ? initResult.getGroupCallSession().getId() : null;
+            return TakeoverApprovalResult.builder()
+                    .approved(true)
+                    .requestId(requestId)
+                    .activeCallId(takeover.getExistingCallId())
+                    .newCallId(newCallId)
+                    .newGroupCallSession(initResult.getGroupCallSession())
+                    .endedCalls(endedCalls)
+                    .build();
+        }
+    }
+
+    public TakeoverApprovalResult denyTakeover(String requestId, String userId, String respondingDeviceId) {
+        Optional<PendingTakeover> peek = getPendingTakeover(requestId);
+        if (peek.isEmpty()) {
+            return TakeoverApprovalResult.builder()
+                    .approved(false)
+                    .requestId(requestId)
+                    .reason("TAKEOVER_NOT_FOUND_OR_EXPIRED")
+                    .build();
+        }
+        if (!peek.get().getUserId().equals(userId)) {
+            return TakeoverApprovalResult.builder()
+                    .approved(false)
+                    .requestId(requestId)
+                    .reason("UNAUTHORIZED_TAKEOVER_USER")
+                    .build();
+        }
+
+        Optional<PendingTakeover> claimed = claimPendingTakeover(requestId);
+        if (claimed.isEmpty()) {
+            return TakeoverApprovalResult.builder()
+                    .approved(false)
+                    .requestId(requestId)
+                    .reason("TAKEOVER_NOT_FOUND_OR_EXPIRED")
+                    .build();
+        }
+
+        return TakeoverApprovalResult.builder()
+                .approved(false)
+                .requestId(requestId)
+                .activeCallId(claimed.get().getExistingCallId())
+                .reason("TAKEOVER_DENIED")
+                .build();
     }
 
     public List<PendingTakeover> sweepExpiredTakeovers() {
@@ -596,10 +746,15 @@ public class CallPolicyService {
                 expired.add(takeover);
             }
         }
+        List<PendingTakeover> actuallyRemoved = new ArrayList<>();
         for (PendingTakeover t : expired) {
-            removePendingTakeover(t.getRequestId());
+            // remove() is atomic: if approve/deny claimed it first we do not report it as expired.
+            if (pendingTakeoversByRequestId.remove(t.getRequestId()) != null) {
+                pendingTakeoversByUserId.remove(t.getUserId(), t.getRequestId());
+                actuallyRemoved.add(t);
+            }
         }
-        return expired;
+        return actuallyRemoved;
     }
 
     // ── Helper ─────────────────────────────────────────────────────────────────

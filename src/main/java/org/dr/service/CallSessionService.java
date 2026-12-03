@@ -9,7 +9,6 @@ import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 import org.dr.repository.CallSessionRepository;
 import org.dr.repository.GroupCallSessionRepository;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -330,17 +329,30 @@ public class CallSessionService {
         }
     }
 
-    // ── Scheduled cleanup ─────────────────────────────────────────────────────
+    // ── Ringing expiry ────────────────────────────────────────────────────────
 
-    /** Auto-expire RINGING calls that passed their ring window (runs every 30 s). */
-    @Scheduled(fixedDelay = 30_000)
+    /**
+     * Marks RINGING calls that passed their ring window as MISSED and returns exactly the calls
+     * THIS invocation expired, so the caller (CallSweeperJob) can notify both participants.
+     * Scheduling lives in CallSweeperJob only (it used to also be scheduled here, so the same
+     * work ran twice).
+     */
     @Transactional
-    public void expireRingingCalls() {
-        int count = callSessionRepo.expireRingingCalls(
-                CallSessionStatus.RINGING,
-                CallSessionStatus.MISSED,
-                CallEndReason.NO_ANSWER,
-                LocalDateTime.now(ZoneOffset.UTC));
-        if (count > 0) log.info("[CallSession] Expired {} ringing call(s)", count);
+    public List<CallSession> expireRingingCalls() {
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        List<CallSession> expired = new ArrayList<>();
+        for (CallSession c : callSessionRepo.findExpiredRinging(CallSessionStatus.RINGING, now)) {
+            int updated = callSessionRepo.markMissedIfRinging(
+                    c.getId(),
+                    CallSessionStatus.RINGING,
+                    CallSessionStatus.MISSED,
+                    CallEndReason.NO_ANSWER,
+                    now);
+            if (updated > 0) {
+                expired.add(c);
+            }
+        }
+        if (!expired.isEmpty()) log.info("[CallSession] Expired {} ringing call(s)", expired.size());
+        return expired;
     }
 }

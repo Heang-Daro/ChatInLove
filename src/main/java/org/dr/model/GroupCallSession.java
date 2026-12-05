@@ -5,8 +5,7 @@ import lombok.*;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -64,13 +63,13 @@ public class GroupCallSession {
     private Map<String, String> activeParticipantDeviceIds = new HashMap<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(name = "ended_at")
-    private LocalDateTime endedAt;
+    private Instant endedAt;
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
     }
 }

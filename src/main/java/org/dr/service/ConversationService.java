@@ -26,8 +26,7 @@ import org.springframework.data.domain.SliceImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -49,7 +48,7 @@ public class ConversationService {
 
     @Transactional(readOnly = true)
     public Slice<ConversationResponse> getUserConversations(String userId, Pageable pageable,
-                                                             LocalDateTime since) {
+                                                             Instant since) {
         Slice<Conversation> conversations = (since != null)
                 ? conversationRepository.findActiveConversationsForUserChangedSince(userId, since, pageable)
                 : conversationRepository.findActiveConversationsForUser(userId, pageable);
@@ -166,7 +165,7 @@ public class ConversationService {
                 .conversation(conversation)
                 .user(user)
                 .role(role)
-                .joinedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .joinedAt(Instant.now())
                 .build();
         conversationMemberRepository.save(member);
     }

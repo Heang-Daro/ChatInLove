@@ -3,8 +3,7 @@ package org.dr.ws;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 
 import org.dr.model.User;
@@ -88,7 +87,7 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
         if (session == null || session.isRevoked()) {
             throw new MessagingException("Session revoked - login required");
         }
-        if (!session.getExpiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC))) {
+        if (!session.getExpiresAt().isAfter(Instant.now())) {
             throw new MessagingException("Session expired - login required");
         }
 

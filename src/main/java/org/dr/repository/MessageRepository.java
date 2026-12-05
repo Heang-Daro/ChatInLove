@@ -11,7 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,7 +39,7 @@ public interface MessageRepository extends JpaRepository<Message, String> {
     @Query("SELECT m FROM Message m JOIN FETCH m.sender WHERE m.conversation.id = :conversationId AND m.deletedAt IS NULL AND m.createdAt < :beforeTime ORDER BY m.createdAt DESC")
     Slice<Message> findByConversationIdBefore(
             @Param("conversationId") String conversationId,
-            @Param("beforeTime") LocalDateTime beforeTime,
+            @Param("beforeTime") Instant beforeTime,
             Pageable pageable);
 
     /**

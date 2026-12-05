@@ -9,8 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import org.dr.model.enums.DeviceType;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Entity
 @Table(name = "device_sessions")
@@ -46,7 +45,7 @@ public class DeviceSession {
     private String country;
 
     @Column(nullable = true)
-    private LocalDateTime locationUpdatedAt;
+    private Instant locationUpdatedAt;
 
     @Column(nullable = false)
     private String deviceName;
@@ -65,21 +64,21 @@ public class DeviceSession {
     private String refreshTokenHash;
 
     @Column(nullable = false)
-    private LocalDateTime lastActiveAt;
+    private Instant lastActiveAt;
 
     @Column(nullable = false)
-    private LocalDateTime expiresAt;
+    private Instant expiresAt;
 
     @Column(nullable = false)
     @Builder.Default
     private boolean revoked = false;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
-        lastActiveAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
+        lastActiveAt = Instant.now();
     }
 }

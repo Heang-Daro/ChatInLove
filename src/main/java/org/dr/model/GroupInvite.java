@@ -9,8 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import org.dr.model.enums.InviteStatus;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Entity
 @Table(name = "group_invites", uniqueConstraints = {
@@ -49,14 +48,14 @@ public class GroupInvite {
     private InviteStatus status;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(nullable = true)
-    private LocalDateTime respondedAt;
+    private Instant respondedAt;
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
         if (status == null) {
             status = InviteStatus.PENDING;
         }

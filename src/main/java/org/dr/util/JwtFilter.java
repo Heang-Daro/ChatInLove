@@ -17,8 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Component
 @RequiredArgsConstructor
@@ -91,7 +90,7 @@ public class JwtFilter extends OncePerRequestFilter {
                 log.warn("JWT rejected: session {} is revoked", sessionId);
                 return;
             }
-            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+            Instant now = Instant.now();
             if (!session.getExpiresAt().isAfter(now)) {
                 log.warn("JWT rejected: session {} expired at {}", sessionId, session.getExpiresAt());
                 return;
@@ -99,7 +98,7 @@ public class JwtFilter extends OncePerRequestFilter {
 
             // Throttle the DB write: at most once per minute per session.
             if (session.getLastActiveAt() == null
-                    || session.getLastActiveAt().isBefore(now.minusMinutes(1))) {
+                    || session.getLastActiveAt().isBefore(now.minusSeconds(60))) {
                 session.setLastActiveAt(now);
                 deviceSessionRepository.save(session);
             }

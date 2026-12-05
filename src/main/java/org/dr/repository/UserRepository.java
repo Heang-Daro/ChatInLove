@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -19,12 +20,14 @@ public interface UserRepository extends JpaRepository<User, String> {
     List<User> findByUsernameContainingIgnoreCase(String username);
 
     @Modifying
-    @Query("UPDATE User u SET u.profileImageUrl = :url, u.updatedAt = CURRENT_TIMESTAMP WHERE u.id = :id")
-    void updateProfileImageUrl(@Param("id") String id, @Param("url") String url);
+    @Query("UPDATE User u SET u.profileImageUrl = :url, u.updatedAt = :updatedAt WHERE u.id = :id")
+    void updateProfileImageUrl(@Param("id") String id, @Param("url") String url,
+                               @Param("updatedAt") Instant updatedAt);
 
     @Modifying
-    @Query("UPDATE User u SET u.foregroundImageUrl = :url, u.updatedAt = CURRENT_TIMESTAMP WHERE u.id = :id")
-    void updateForegroundImageUrl(@Param("id") String id, @Param("url") String url);
+    @Query("UPDATE User u SET u.foregroundImageUrl = :url, u.updatedAt = :updatedAt WHERE u.id = :id")
+    void updateForegroundImageUrl(@Param("id") String id, @Param("url") String url,
+                                  @Param("updatedAt") Instant updatedAt);
 
     /**
      * Row-level lock (SELECT ... FOR UPDATE) on the given users, always in id order so that two

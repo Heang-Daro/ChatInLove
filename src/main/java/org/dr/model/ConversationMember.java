@@ -9,8 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import org.dr.model.enums.ConversationMemberRole;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Entity
 @Table(name = "conversation_members", uniqueConstraints = {
@@ -43,20 +42,20 @@ public class ConversationMember {
     private ConversationMemberRole role;
 
     @Column(nullable = false)
-    private LocalDateTime joinedAt;
+    private Instant joinedAt;
 
     @Column(nullable = true)
-    private LocalDateTime leftAt;
+    private Instant leftAt;
 
     @Column(nullable = true)
     private String lastReadMessageId;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
-        joinedAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
+        joinedAt = Instant.now();
     }
 }

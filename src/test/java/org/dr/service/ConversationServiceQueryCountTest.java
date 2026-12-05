@@ -20,8 +20,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -66,8 +65,8 @@ class ConversationServiceQueryCountTest {
                     .email("user-" + u + "@example.com")
                     .passwordHash("hash")
                     .role(UserRole.USER)
-                    .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                    .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                    .createdAt(Instant.now())
+                    .updatedAt(Instant.now())
                     .build()));
         }
         entityManager.flush();
@@ -78,15 +77,15 @@ class ConversationServiceQueryCountTest {
                     .type(ConversationType.GROUP)
                     .name("group-" + c)
                     .status(ConversationStatus.ACCEPTED)
-                    .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                    .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                    .createdAt(Instant.now())
+                    .updatedAt(Instant.now())
                     .build());
             for (User member : users) {
                 entityManager.persist(ConversationMember.builder()
                         .conversation(conversation)
                         .user(member)
                         .role(ConversationMemberRole.MEMBER)
-                        .joinedAt(LocalDateTime.now(ZoneOffset.UTC))
+                        .joinedAt(Instant.now())
                         .build());
             }
             entityManager.persist(Message.builder()

@@ -12,8 +12,7 @@ import org.dr.repository.GroupCallSessionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -68,7 +67,7 @@ public class CallSessionService {
                 receiverId,
                 CallSessionStatus.RINGING,
                 CallSessionStatus.ACTIVE,
-                LocalDateTime.now(ZoneOffset.UTC),
+                Instant.now(),
                 receiverDeviceId);
         return callSessionRepo.findById(sessionId);
     }
@@ -80,7 +79,7 @@ public class CallSessionService {
             if (s.getStatus() == CallSessionStatus.ENDED) return s;
             s.setStatus(CallSessionStatus.ENDED);
             s.setEndReason(CallEndReason.NORMAL);
-            s.setEndedAt(LocalDateTime.now(ZoneOffset.UTC));
+            s.setEndedAt(Instant.now());
             return callSessionRepo.save(s);
         });
     }
@@ -92,7 +91,7 @@ public class CallSessionService {
             if (s.getStatus() != CallSessionStatus.RINGING) return s;
             s.setStatus(CallSessionStatus.ENDED);
             s.setEndReason(CallEndReason.REJECTED);
-            s.setEndedAt(LocalDateTime.now(ZoneOffset.UTC));
+            s.setEndedAt(Instant.now());
             return callSessionRepo.save(s);
         });
     }
@@ -102,7 +101,7 @@ public class CallSessionService {
     public List<CallSession> findPendingCallsForReceiver(String receiverId) {
         return callSessionRepo.findPendingForReceiver(receiverId,
                 CallSessionStatus.RINGING,
-                LocalDateTime.now(ZoneOffset.UTC));
+                Instant.now());
     }
 
     @Transactional(readOnly = true)
@@ -170,10 +169,10 @@ public class CallSessionService {
             if (s.getActiveParticipantIds().isEmpty()) {
                 boolean tooNew = s.getCreatedAt() != null &&
                         s.getCreatedAt().plusSeconds(30)
-                                .isAfter(LocalDateTime.now(ZoneOffset.UTC));
+                                .isAfter(Instant.now());
                 if (!tooNew) {
                     s.setStatus(CallSessionStatus.ENDED);
-                    s.setEndedAt(LocalDateTime.now(ZoneOffset.UTC));
+                    s.setEndedAt(Instant.now());
                 }
             }
             return groupCallSessionRepo.save(s);
@@ -226,7 +225,7 @@ public class CallSessionService {
 
     @Transactional
     public void endOpenCallsForUserExcept(String userId, String keepCallId, CallEndReason reason) {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         List<CallSession> privateOpen = callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES);
         for (CallSession call : privateOpen) {
@@ -272,14 +271,14 @@ public class CallSessionService {
         private final CallSessionStatus status;
         private final String activeDeviceId;
         private final String peerOrConversationId;
-        private final LocalDateTime createdAt;
+        private final Instant createdAt;
 
         private UserOpenCall(OpenCallSource source,
                              String callId,
                              CallSessionStatus status,
                              String activeDeviceId,
                              String peerOrConversationId,
-                             LocalDateTime createdAt) {
+                             Instant createdAt) {
             this.source = source;
             this.callId = callId;
             this.status = status;
@@ -292,7 +291,7 @@ public class CallSessionService {
                                                CallSessionStatus status,
                                                String activeDeviceId,
                                                String peerUserId,
-                                               LocalDateTime createdAt) {
+                                               Instant createdAt) {
             return new UserOpenCall(OpenCallSource.PRIVATE, callId, status, activeDeviceId, peerUserId, createdAt);
         }
 
@@ -300,7 +299,7 @@ public class CallSessionService {
                                              CallSessionStatus status,
                                              String activeDeviceId,
                                              String conversationId,
-                                             LocalDateTime createdAt) {
+                                             Instant createdAt) {
             return new UserOpenCall(OpenCallSource.GROUP, callId, status, activeDeviceId, conversationId, createdAt);
         }
 
@@ -324,7 +323,7 @@ public class CallSessionService {
             return peerOrConversationId;
         }
 
-        public LocalDateTime getCreatedAt() {
+        public Instant getCreatedAt() {
             return createdAt;
         }
     }
@@ -339,7 +338,7 @@ public class CallSessionService {
      */
     @Transactional
     public List<CallSession> expireRingingCalls() {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
         List<CallSession> expired = new ArrayList<>();
         for (CallSession c : callSessionRepo.findExpiredRinging(CallSessionStatus.RINGING, now)) {
             int updated = callSessionRepo.markMissedIfRinging(

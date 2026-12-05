@@ -13,8 +13,7 @@ import org.dr.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -47,7 +46,7 @@ public class DeviceSessionService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-        return deviceSessionRepository.findByUserAndRevokedFalseAndExpiresAtAfter(user, LocalDateTime.now(ZoneOffset.UTC))
+        return deviceSessionRepository.findByUserAndRevokedFalseAndExpiresAtAfter(user, Instant.now())
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -116,7 +115,7 @@ public class DeviceSessionService {
             session.setIpAddress(DeviceLocationResolver.extractClientIp(request));
         }
 
-        session.setLocationUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        session.setLocationUpdatedAt(Instant.now());
         deviceSessionRepository.save(session);
 
         log.info("User {} updated location for session {}", userId, sessionId);
@@ -127,7 +126,7 @@ public class DeviceSessionService {
      */
     @Transactional
     public void cleanupExpiredSessions() {
-        deviceSessionRepository.deleteByExpiresAtBefore(LocalDateTime.now(ZoneOffset.UTC));
+        deviceSessionRepository.deleteByExpiresAtBefore(Instant.now());
         log.debug("Cleaned up expired device sessions");
     }
 

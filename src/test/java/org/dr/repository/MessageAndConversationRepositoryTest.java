@@ -18,8 +18,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,8 +62,8 @@ class MessageAndConversationRepositoryTest {
                 .type(ConversationType.PRIVATE)
                 .name(null)
                 .status(ConversationStatus.ACCEPTED)
-                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
                 .build();
         entityManager.persist(conversation);
 
@@ -72,9 +71,9 @@ class MessageAndConversationRepositoryTest {
         member(conversation, bob, ConversationMemberRole.MEMBER);
         entityManager.flush();
 
-        message("first message", alice, conversation, LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10));
-        message("second message", bob, conversation, LocalDateTime.now(ZoneOffset.UTC).minusMinutes(5));
-        message("third message", alice, conversation, LocalDateTime.now(ZoneOffset.UTC));
+        message("first message", alice, conversation, Instant.now().minusSeconds(10 * 60L));
+        message("second message", bob, conversation, Instant.now().minusSeconds(5 * 60L));
+        message("third message", alice, conversation, Instant.now());
         entityManager.flush();
         entityManager.clear();
     }
@@ -85,8 +84,8 @@ class MessageAndConversationRepositoryTest {
                 .email(email)
                 .passwordHash("hash")
                 .role(UserRole.USER)
-                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
                 .build();
         return entityManager.persist(user);
     }
@@ -96,11 +95,11 @@ class MessageAndConversationRepositoryTest {
                 .conversation(conversation)
                 .user(user)
                 .role(role)
-                .joinedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .joinedAt(Instant.now())
                 .build());
     }
 
-    private void message(String content, User sender, Conversation conversation, LocalDateTime createdAt) {
+    private void message(String content, User sender, Conversation conversation, Instant createdAt) {
         Message message = Message.builder()
                 .conversation(conversation)
                 .sender(sender)
@@ -138,14 +137,14 @@ class MessageAndConversationRepositoryTest {
         Slice<Conversation> slice = conversationRepository
                 .findActiveConversationsForUserChangedSince(
                         alice.getId(),
-                        LocalDateTime.now(ZoneOffset.UTC).plusMinutes(1),
+                        Instant.now().plusSeconds(60),
                         PageRequest.of(0, 20));
         assertThat(slice.getContent()).isEmpty();
 
         Slice<Conversation> older = conversationRepository
                 .findActiveConversationsForUserChangedSince(
                         alice.getId(),
-                        LocalDateTime.now(ZoneOffset.UTC).minusMinutes(60),
+                        Instant.now().minusSeconds(60 * 60L),
                         PageRequest.of(0, 20));
         assertThat(older.getContent()).hasSize(1);
     }
@@ -218,7 +217,7 @@ class MessageAndConversationRepositoryTest {
     @Test
     @DisplayName("The keyset pagination returns the messages before a timestamp")
     void keysetPagination() {
-        LocalDateTime before = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(7);
+        Instant before = Instant.now().minusSeconds(7 * 60L);
         Slice<Message> older = messageRepository
                 .findByConversationIdBefore(conversation.getId(), before, PageRequest.of(0, 50));
 

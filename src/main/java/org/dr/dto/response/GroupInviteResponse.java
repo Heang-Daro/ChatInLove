@@ -3,7 +3,7 @@ package org.dr.dto.response;
 import lombok.Builder;
 import org.dr.model.enums.InviteStatus;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Builder
 public record GroupInviteResponse(
@@ -12,7 +12,7 @@ public record GroupInviteResponse(
         String conversationName,
         String invitedByUsername,
         InviteStatus status,
-        LocalDateTime createdAt,
-        LocalDateTime respondedAt
+        Instant createdAt,
+        Instant respondedAt
 ) {
 }

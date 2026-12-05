@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Locale;
 
 @Service
@@ -40,9 +41,9 @@ public class ProfileMediaService {
         try {
             String publicUrl = fileService.uploadImage(file).url();
             if (profileImage) {
-                userRepository.updateProfileImageUrl(userId, publicUrl);
+                userRepository.updateProfileImageUrl(userId, publicUrl, Instant.now());
             } else {
-                userRepository.updateForegroundImageUrl(userId, publicUrl);
+                userRepository.updateForegroundImageUrl(userId, publicUrl, Instant.now());
             }
             // Re-fetch to return the updated state without touching the full entity graph
             User saved = userRepository.findById(userId)

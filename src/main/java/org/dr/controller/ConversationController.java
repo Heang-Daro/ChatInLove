@@ -14,16 +14,13 @@ import org.dr.service.MessageService;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.web.PageableDefault;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 
 @RestController
 @RequestMapping("/api/conversations")
@@ -61,21 +58,21 @@ public class ConversationController {
      * accepted as well and interpreted as UTC. An unparsable value is ignored
      * (the client then simply receives the full first page).
      */
-    static LocalDateTime parseSince(String since) {
+    static Instant parseSince(String since) {
         if (since == null || since.isBlank()) return null;
         String value = since.trim();
         try {
-            return LocalDateTime.ofInstant(Instant.parse(value), ZoneOffset.UTC);
+            return Instant.parse(value);
         } catch (Exception ignored) {
             // not an instant - try the other ISO-8601 shapes
         }
         try {
-            return OffsetDateTime.parse(value).atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+            return OffsetDateTime.parse(value).toInstant();
         } catch (Exception ignored) {
-            // not an offset date time - try a local date time
+            // not an offset date time - try a local date time interpreted as UTC
         }
         try {
-            return LocalDateTime.parse(value);
+            return java.time.LocalDateTime.parse(value).toInstant(java.time.ZoneOffset.UTC);
         } catch (Exception ignored) {
             log.warn("Could not parse the 'since' parameter: {}", value);
             return null;
@@ -135,11 +132,11 @@ public class ConversationController {
     @GetMapping("/{id}/messages")
     public ResponseEntity<Slice<MessageResponse>> getMessages(@PathVariable String id,
             @AuthenticationPrincipal User user,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime before,
+            @RequestParam(required = false) String before,
             @RequestParam(required = false) Long after,
             @PageableDefault(size = 50) Pageable pageable) {
         return ResponseEntity.ok(
-                messageService.getConversationMessages(id, user.getId(), before, after, pageable));
+                messageService.getConversationMessages(id, user.getId(), parseSince(before), after, pageable));
     }
 
     @PostMapping("/{id}/messages")

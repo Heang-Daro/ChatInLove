@@ -9,7 +9,7 @@ import org.dr.model.GroupCallSession;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Data
 @Builder
@@ -28,7 +28,7 @@ public class OpenCallInfo {
     private String activeDeviceId;
     private boolean isCallWaiting;
     private String existingCallId;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     public static OpenCallInfo fromPrivate(CallSession call, String userId) {
         String activeDeviceId = (userId != null && userId.equals(call.getCallerId()))

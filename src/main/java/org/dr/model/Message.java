@@ -9,8 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import org.dr.model.enums.MessageType;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Entity
 @Table(name = "messages")
@@ -49,13 +48,13 @@ public class Message {
     
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(nullable = true)
-    private LocalDateTime editedAt;
+    private Instant editedAt;
 
     @Column(nullable = true)
-    private LocalDateTime deletedAt;  // Soft delete
+    private Instant deletedAt;  // Soft delete
 
     @Column(nullable = true)
     private String relatedCallId;  // For CALL type messages
@@ -73,6 +72,6 @@ public class Message {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
     }
 }

@@ -8,8 +8,7 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Entity
 @Table(name = "invite_links", uniqueConstraints = {
@@ -41,7 +40,7 @@ public class InviteLink {
     private String token;
 
     @Column(nullable = true)
-    private LocalDateTime expiresAt;
+    private Instant expiresAt;
 
     @Column(nullable = true)
     private Integer maxUses;
@@ -55,16 +54,16 @@ public class InviteLink {
     private boolean revoked = false;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
     }
 
     public boolean isExpired() {
         if (expiresAt == null) return false;
-        return LocalDateTime.now(ZoneOffset.UTC).isAfter(expiresAt);
+        return Instant.now().isAfter(expiresAt);
     }
 
     public boolean isFull() {

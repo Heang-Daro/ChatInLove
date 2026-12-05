@@ -12,7 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Optional;
 
 @Repository
@@ -38,7 +38,7 @@ public interface ConversationRepository extends JpaRepository<Conversation, Stri
     @Query("SELECT c FROM Conversation c JOIN c.members m WHERE m.user.id = :userId AND m.leftAt IS NULL AND (c.status = org.dr.model.enums.ConversationStatus.ACCEPTED OR c.status IS NULL) AND COALESCE(c.lastMessageAt, c.createdAt) >= :since ORDER BY c.lastMessageAt DESC")
     Slice<Conversation> findActiveConversationsForUserChangedSince(
             @Param("userId") String userId,
-            @Param("since") LocalDateTime since,
+            @Param("since") Instant since,
             Pageable pageable);
 
     @Query("SELECT DISTINCT c FROM Conversation c JOIN c.members m WHERE c.type = org.dr.model.enums.ConversationType.PRIVATE AND c.status = org.dr.model.enums.ConversationStatus.PENDING AND m.user.id = :userId AND m.user.id <> c.requesterId AND m.leftAt IS NULL ORDER BY c.createdAt DESC")
@@ -57,5 +57,5 @@ public interface ConversationRepository extends JpaRepository<Conversation, Stri
     @Query("UPDATE Conversation c SET c.lastMessageAt = :timestamp, c.updatedAt = :timestamp WHERE c.id = :conversationId")
     void updateLastMessageAt(
             @Param("conversationId") String conversationId,
-            @Param("timestamp") LocalDateTime timestamp);
+            @Param("timestamp") Instant timestamp);
 }

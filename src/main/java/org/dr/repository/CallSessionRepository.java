@@ -9,7 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,7 +22,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
            "ORDER BY c.createdAt DESC")
     List<CallSession> findPendingForReceiver(@Param("receiverId") String receiverId,
                                               @Param("ringingStatus") CallSessionStatus ringingStatus,
-                                              @Param("now") LocalDateTime now);
+                                              @Param("now") Instant now);
 
     /** Find by ID and caller for ownership checks. */
     Optional<CallSession> findByIdAndCallerId(String id, String callerId);
@@ -44,7 +44,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
 
     @Query("SELECT c FROM CallSession c WHERE c.status = :status AND c.createdAt <= :cutoff ORDER BY c.createdAt ASC")
     List<CallSession> findByStatusCreatedBefore(@Param("status") CallSessionStatus status,
-                                                @Param("cutoff") LocalDateTime cutoff);
+                                                @Param("cutoff") Instant cutoff);
 
     @Query("SELECT c FROM CallSession c WHERE c.status IN :openStatuses")
     List<CallSession> findByStatuses(@Param("openStatuses") List<CallSessionStatus> openStatuses);
@@ -73,7 +73,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
                      @Param("receiverId") String receiverId,
                      @Param("expectedStatus") CallSessionStatus expectedStatus,
                      @Param("activeStatus") CallSessionStatus activeStatus,
-                     @Param("answeredAt") LocalDateTime answeredAt,
+                     @Param("answeredAt") Instant answeredAt,
                      @Param("receiverDeviceId") String receiverDeviceId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -84,7 +84,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
                   @Param("openStatuses") List<CallSessionStatus> openStatuses,
                   @Param("newStatus") CallSessionStatus newStatus,
                   @Param("endReason") CallEndReason endReason,
-                  @Param("endedAt") LocalDateTime endedAt,
+                  @Param("endedAt") Instant endedAt,
                   @Param("participantId") String participantId);
 
     /** System-initiated end (sweepers): no participant check, so no nullable parameter. */
@@ -95,7 +95,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
                     @Param("openStatuses") List<CallSessionStatus> openStatuses,
                     @Param("newStatus") CallSessionStatus newStatus,
                     @Param("endReason") CallEndReason endReason,
-                    @Param("endedAt") LocalDateTime endedAt);
+                    @Param("endedAt") Instant endedAt);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE CallSession c SET c.status = :newStatus, c.endedAt = :endedAt, c.endReason = :endReason " +
@@ -104,7 +104,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
                           @Param("openStatuses") List<CallSessionStatus> openStatuses,
                           @Param("newStatus") CallSessionStatus newStatus,
                           @Param("endReason") CallEndReason endReason,
-                          @Param("endedAt") LocalDateTime endedAt);
+                          @Param("endedAt") Instant endedAt);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE CallSession c SET c.status = :newStatus, c.endedAt = :endedAt, c.endReason = :endReason " +
@@ -112,7 +112,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
     int endAllOpen(@Param("openStatuses") List<CallSessionStatus> openStatuses,
                    @Param("newStatus") CallSessionStatus newStatus,
                    @Param("endReason") CallEndReason endReason,
-                   @Param("endedAt") LocalDateTime endedAt);
+                   @Param("endedAt") Instant endedAt);
 
     /** Expire all RINGING calls that have passed their ring window (bulk, no per-row result). */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -121,12 +121,12 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
     int expireRingingCalls(@Param("ringingStatus") CallSessionStatus ringingStatus,
                            @Param("missedStatus") CallSessionStatus missedStatus,
                            @Param("endReason") CallEndReason endReason,
-                           @Param("now") LocalDateTime now);
+                           @Param("now") Instant now);
 
     /** RINGING calls past their ring window, so the sweeper can notify both sides. */
     @Query("SELECT c FROM CallSession c WHERE c.status = :ringingStatus AND c.expiresAt <= :now")
     List<CallSession> findExpiredRinging(@Param("ringingStatus") CallSessionStatus ringingStatus,
-                                         @Param("now") LocalDateTime now);
+                                         @Param("now") Instant now);
 
     /** Per-row RINGING -> MISSED; returns 0 if someone answered/cancelled in the meantime. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -136,7 +136,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
                             @Param("ringingStatus") CallSessionStatus ringingStatus,
                             @Param("missedStatus") CallSessionStatus missedStatus,
                             @Param("endReason") CallEndReason endReason,
-                            @Param("now") LocalDateTime now);
+                            @Param("now") Instant now);
 
     // ── Heartbeats ────────────────────────────────────────────────────────────
 
@@ -146,7 +146,7 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
     int touchCallerHeartbeat(@Param("callId") String callId,
                              @Param("userId") String userId,
                              @Param("activeStatus") CallSessionStatus activeStatus,
-                             @Param("now") LocalDateTime now);
+                             @Param("now") Instant now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE CallSession c SET c.receiverHeartbeatAt = :now " +
@@ -154,12 +154,12 @@ public interface CallSessionRepository extends JpaRepository<CallSession, String
     int touchReceiverHeartbeat(@Param("callId") String callId,
                                @Param("userId") String userId,
                                @Param("activeStatus") CallSessionStatus activeStatus,
-                               @Param("now") LocalDateTime now);
+                               @Param("now") Instant now);
 
     /** ACTIVE calls where EITHER participant has been silent since before the cutoff. */
     @Query("SELECT c FROM CallSession c WHERE c.status = :activeStatus AND (" +
            "COALESCE(c.callerHeartbeatAt, c.answeredAt, c.createdAt) < :cutoff OR " +
            "COALESCE(c.receiverHeartbeatAt, c.answeredAt, c.createdAt) < :cutoff)")
     List<CallSession> findStaleActive(@Param("activeStatus") CallSessionStatus activeStatus,
-                                      @Param("cutoff") LocalDateTime cutoff);
+                                      @Param("cutoff") Instant cutoff);
 }

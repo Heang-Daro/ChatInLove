@@ -1,5 +1,6 @@
 package org.dr.controller;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -43,7 +44,7 @@ public class PublicUserController {
         List<User> users = repository.findAllById(onlineIds);
         return ResponseEntity.ok(users.stream()
                 .map(u -> new UserPresenceResponse(
-                        u.getId(), u.getUsername(), u.getProfileImageUrl(), true, 0L))
+                        u.getId(), u.getUsername(), u.getProfileImageUrl(), true, null))
                 .collect(Collectors.toList()));
     }
 
@@ -52,8 +53,8 @@ public class PublicUserController {
     public ResponseEntity<UserPresenceResponse> getUserPresence(@PathVariable String userId) {
         return repository.findById(userId).map(u -> {
             boolean online  = presenceService.isOnline(userId);
-            Long ls         = presenceService.getLastSeen(userId);
-            long lastSeen   = (online || ls == null) ? 0L : ls;
+            Instant ls     = presenceService.getLastSeen(userId);
+            Instant lastSeen = online ? null : ls;
             return ResponseEntity.ok(new UserPresenceResponse(
                     u.getId(), u.getUsername(), u.getProfileImageUrl(), online, lastSeen));
         }).orElse(ResponseEntity.notFound().build());

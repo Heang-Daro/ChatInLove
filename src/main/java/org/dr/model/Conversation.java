@@ -10,8 +10,7 @@ import lombok.ToString;
 import org.dr.model.enums.ConversationStatus;
 import org.dr.model.enums.ConversationType;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 
 @Entity
@@ -48,13 +47,13 @@ public class Conversation {
     private ConversationStatus status;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     @Column(nullable = true)
-    private LocalDateTime lastMessageAt;
+    private Instant lastMessageAt;
 
     @OneToMany(mappedBy = "conversation", cascade = CascadeType.ALL, orphanRemoval = true)
     @ToString.Exclude
@@ -68,11 +67,11 @@ public class Conversation {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
-        updatedAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
+        updatedAt = Instant.now();
         if (type == ConversationType.GROUP && status == null) status = ConversationStatus.ACCEPTED;
     }
 
     @PreUpdate
-    protected void onUpdate() { updatedAt = LocalDateTime.now(ZoneOffset.UTC); }
+    protected void onUpdate() { updatedAt = Instant.now(); }
 }

@@ -4,7 +4,7 @@ import org.dr.model.InviteLink;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,5 +14,5 @@ public interface InviteLinkRepository extends JpaRepository<InviteLink, String> 
 
     List<InviteLink> findByConversationIdAndRevokedFalse(String conversationId);
 
-    void deleteByExpiresAtBefore(LocalDateTime now);
+    void deleteByExpiresAtBefore(Instant now);
 }

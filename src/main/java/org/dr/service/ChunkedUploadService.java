@@ -18,8 +18,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.file.*;
 import java.security.MessageDigest;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
@@ -66,8 +65,8 @@ public class ChunkedUploadService {
                 .expectedSha256(req.getFileHash())
                 .status(MediaUploadSession.UploadStatus.UPLOADING)
                 .tempFilePath(tempFile.toAbsolutePath().toString())
-                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
                 .build();
 
         sessionRepo.save(session);
@@ -136,7 +135,7 @@ public class ChunkedUploadService {
             long newOffset = clientOffset + bytesWrittenForChunk;
             activeOffsets.put(uploadId, newOffset);
             session.setUploadedBytes(newOffset);
-            session.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+            session.setUpdatedAt(Instant.now());
             sessionRepo.save(session);
 
             // Assembly & Final Integrity Verification when complete
@@ -189,7 +188,7 @@ public class ChunkedUploadService {
 
         session.setFinalFilePath(finalPath.toAbsolutePath().toString());
         session.setStatus(MediaUploadSession.UploadStatus.COMPLETED);
-        session.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        session.setUpdatedAt(Instant.now());
         sessionRepo.save(session);
         activeOffsets.remove(session.getUploadId());
 

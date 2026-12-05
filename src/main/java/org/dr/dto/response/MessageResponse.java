@@ -4,7 +4,7 @@ import lombok.Builder;
 
 import org.dr.model.enums.MessageType;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Builder
 public record MessageResponse(
@@ -15,9 +15,9 @@ public record MessageResponse(
         MessageType type,
         String content,
         boolean isRead,
-        LocalDateTime createdAt,
-        LocalDateTime editedAt,
-        LocalDateTime deletedAt,
+        Instant createdAt,
+        Instant editedAt,
+        Instant deletedAt,
         String relatedCallId,
         /**
          * Monotonic server-side cursor. Clients send it back as
@@ -28,8 +28,8 @@ public record MessageResponse(
 ) {
     /** Backwards compatible constructor without the sequence id. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
-                           MessageType type, String content, boolean isRead, LocalDateTime createdAt,
-                           LocalDateTime editedAt, LocalDateTime deletedAt, String relatedCallId) {
+                           MessageType type, String content, boolean isRead, Instant createdAt,
+                           Instant editedAt, Instant deletedAt, String relatedCallId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
                 editedAt, deletedAt, relatedCallId, null);
     }

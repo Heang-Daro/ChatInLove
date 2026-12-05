@@ -28,8 +28,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -85,10 +84,10 @@ public class AuthenticationService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         DeviceSession session = deviceSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found"));
-        if (session.isRevoked() || session.getExpiresAt().isBefore(LocalDateTime.now(ZoneOffset.UTC))) {
+        if (session.isRevoked() || session.getExpiresAt().isBefore(Instant.now())) {
             throw new InvalidCredentialsException("Session expired or revoked");
         }
-        session.setLastActiveAt(LocalDateTime.now(ZoneOffset.UTC));
+        session.setLastActiveAt(Instant.now());
         deviceSessionRepository.save(session);
         String accessToken = jwtService.generateAccessToken(user.getId(), sessionId);
         return AuthResponse.builder()
@@ -190,8 +189,8 @@ public class AuthenticationService {
                 .deviceType(resolveDeviceType(request, userAgent))
                 .ipAddress(ipAddress)
                 .userAgent(userAgent)
-                .lastActiveAt(LocalDateTime.now(ZoneOffset.UTC))
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusDays(7))
+                .lastActiveAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(7 * 24 * 60 * 60L))
                 .refreshTokenHash(hashToken(TokenGenerator.generateSecureToken()))
                 .build();
         session = deviceSessionRepository.save(session);
@@ -230,7 +229,7 @@ public class AuthenticationService {
         if (location.mapY() != null) session.setMapY(location.mapY());
         if (location.city() != null && !location.city().isBlank()) session.setCity(location.city());
         if (location.country() != null && !location.country().isBlank()) session.setCountry(location.country());
-        session.setLocationUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        session.setLocationUpdatedAt(Instant.now());
     }
 
     private String getClientIpAddress(HttpServletRequest request) {

@@ -2,11 +2,11 @@ package org.dr.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.dr.dto.response.UserPresenceResponse;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -32,8 +32,8 @@ public class PresenceService {
 
     // userId → Set<sessionId>
     private final Map<String, Set<String>> userSessions = new ConcurrentHashMap<>();
-    // userId → last-seen epoch millis
-    private final Map<String, Long> lastSeen = new ConcurrentHashMap<>();
+    // userId → last-seen instant
+    private final Map<String, Instant> lastSeen = new ConcurrentHashMap<>();
 
     // ── Connect ──────────────────────────────────────────────────────────────
 
@@ -51,7 +51,7 @@ public class PresenceService {
             sessions.remove(sessionId);
             if (sessions.isEmpty()) {
                 userSessions.remove(userId);
-                lastSeen.put(userId, Instant.now().toEpochMilli());
+                lastSeen.put(userId, Instant.now());
                 log.debug("[Presence] {} went offline", userId);
                 broadcastStatus(userId, false);
             }
@@ -72,7 +72,7 @@ public class PresenceService {
                 .collect(Collectors.toSet());
     }
 
-    public Long getLastSeen(String userId) {
+    public Instant getLastSeen(String userId) {
         return lastSeen.get(userId);
     }
 
@@ -87,9 +87,10 @@ public class PresenceService {
     // ── Broadcast ─────────────────────────────────────────────────────────────
 
     private void broadcastStatus(String userId, boolean online) {
-        messaging.convertAndSend("/topic/presence",
-                Map.of("userId", userId,
-                       "online", online,
-                       "lastSeen", online ? 0L : lastSeen.getOrDefault(userId, 0L)));
+        Map<String, Object> status = new HashMap<>();
+        status.put("userId", userId);
+        status.put("online", online);
+        if (!online) status.put("lastSeen", lastSeen.get(userId));
+        messaging.convertAndSend("/topic/presence", status);
     }
 }

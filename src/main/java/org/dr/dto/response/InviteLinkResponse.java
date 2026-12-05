@@ -2,7 +2,7 @@ package org.dr.dto.response;
 
 import lombok.Builder;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Builder
 public record InviteLinkResponse(
@@ -10,10 +10,10 @@ public record InviteLinkResponse(
         String conversationId,
         String token,
         String inviteUrl,
-        LocalDateTime expiresAt,
+        Instant expiresAt,
         Integer maxUses,
         Integer usesCount,
         boolean revoked,
-        LocalDateTime createdAt
+        Instant createdAt
 ) {
 }

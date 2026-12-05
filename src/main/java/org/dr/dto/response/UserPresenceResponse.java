@@ -1,9 +1,11 @@
 package org.dr.dto.response;
 
+import java.time.Instant;
+
 public record UserPresenceResponse(
         String userId,
         String username,
         String profileImageUrl,
         boolean online,
-        long lastSeen   // epoch millis; 0 when online
+        Instant lastSeen // UTC instant; null when online or unknown
 ) {}

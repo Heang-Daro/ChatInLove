@@ -17,8 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -75,7 +74,7 @@ public class CallConcurrencyPolicyTest {
                 .sdpOffer("offerB")
                 .status(CallSessionStatus.RINGING)
                 .callType(CallType.AUDIO)
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .expiresAt(Instant.now().plusSeconds(45))
                 .build();
         bToA = callSessionRepo.save(bToA);
 
@@ -240,7 +239,7 @@ public class CallConcurrencyPolicyTest {
                 .sdpOffer("offerB")
                 .status(CallSessionStatus.RINGING)
                 .callType(CallType.AUDIO)
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .expiresAt(Instant.now().plusSeconds(45))
                 .build();
         incomingPrivate = callSessionRepo.save(incomingPrivate);
 
@@ -282,7 +281,7 @@ public class CallConcurrencyPolicyTest {
                 .receiverId("userB")
                 .status(CallSessionStatus.RINGING)
                 .callType(CallType.AUDIO)
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(5))
+                .expiresAt(Instant.now().minusSeconds(5))
                 .build();
         expired = callSessionRepo.save(expired);
 
@@ -303,7 +302,7 @@ public class CallConcurrencyPolicyTest {
                 .sdpOffer("offer-" + caller)
                 .status(CallSessionStatus.RINGING)
                 .callType(CallType.AUDIO)
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .expiresAt(Instant.now().plusSeconds(45))
                 .build());
     }
 
@@ -316,8 +315,8 @@ public class CallConcurrencyPolicyTest {
                 .receiverId("userA").receiverDeviceId("devA")
                 .status(CallSessionStatus.ACTIVE)
                 .callType(CallType.AUDIO)
-                .answeredAt(LocalDateTime.now(ZoneOffset.UTC))
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .answeredAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(45))
                 .build());
 
         // userB's call to userA was already cancelled / missed
@@ -401,12 +400,12 @@ public class CallConcurrencyPolicyTest {
     @Test
     @DisplayName("16. Ghost ACTIVE call: stale heartbeat is ended as DISCONNECTED, fresh one is kept")
     void testStaleActiveCallIsEnded() {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         CallSession ghost = callSessionRepo.save(CallSession.builder()
                 .callerId("userA").receiverId("userB")
                 .status(CallSessionStatus.ACTIVE).callType(CallType.AUDIO)
-                .answeredAt(now.minusMinutes(5))
+                .answeredAt(now.minusSeconds(5 * 60L))
                 .callerHeartbeatAt(now)                       // caller alive...
                 .receiverHeartbeatAt(now.minusSeconds(120))   // ...receiver silent
                 .expiresAt(now.plusSeconds(45))
@@ -415,7 +414,7 @@ public class CallConcurrencyPolicyTest {
         CallSession healthy = callSessionRepo.save(CallSession.builder()
                 .callerId("userC").receiverId("userD")
                 .status(CallSessionStatus.ACTIVE).callType(CallType.AUDIO)
-                .answeredAt(now.minusMinutes(5))
+                .answeredAt(now.minusSeconds(5 * 60L))
                 .callerHeartbeatAt(now)
                 .receiverHeartbeatAt(now)
                 .expiresAt(now.plusSeconds(45))
@@ -460,7 +459,7 @@ public class CallConcurrencyPolicyTest {
                 .sdpOffer("old")
                 .status(CallSessionStatus.RINGING)
                 .callType(CallType.AUDIO)
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(5))
+                .expiresAt(Instant.now().minusSeconds(5))
                 .build());
 
         // A calls B: must create a NEW ringing call, not merge into B's dead one.
@@ -477,7 +476,7 @@ public class CallConcurrencyPolicyTest {
         CallSession expired = callSessionRepo.save(CallSession.builder()
                 .callerId("userA").receiverId("userB")
                 .status(CallSessionStatus.RINGING).callType(CallType.AUDIO)
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(5))
+                .expiresAt(Instant.now().minusSeconds(5))
                 .build());
         CallSession fresh = ringing("userC", "userD");
 
@@ -529,8 +528,8 @@ public class CallConcurrencyPolicyTest {
                 .callerId("userA").callerDeviceId("old-device")
                 .receiverId("userB")
                 .status(CallSessionStatus.ACTIVE).callType(CallType.AUDIO)
-                .answeredAt(LocalDateTime.now(ZoneOffset.UTC).minusHours(2))
-                .expiresAt(LocalDateTime.now(ZoneOffset.UTC).plusSeconds(45))
+                .answeredAt(Instant.now().minusSeconds(2 * 60 * 60L))
+                .expiresAt(Instant.now().plusSeconds(45))
                 .build());
 
         // only ONE live session for userA: the one placing the new call

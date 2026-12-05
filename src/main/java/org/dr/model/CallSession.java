@@ -6,8 +6,7 @@ import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 /**
  * Persists private 1-to-1 call state so missed/offline calls can be
@@ -55,16 +54,16 @@ public class CallSession {
 
     /** Ring window — after this time the call is auto-marked MISSED. */
     @Column(name = "expires_at", nullable = false)
-    private LocalDateTime expiresAt;
+    private Instant expiresAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(name = "answered_at")
-    private LocalDateTime answeredAt;
+    private Instant answeredAt;
 
     @Column(name = "ended_at")
-    private LocalDateTime endedAt;
+    private Instant endedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "end_reason")
@@ -72,15 +71,15 @@ public class CallSession {
 
     /** Last CALL_HEARTBEAT received from the caller while the call is ACTIVE. */
     @Column(name = "caller_heartbeat_at")
-    private LocalDateTime callerHeartbeatAt;
+    private Instant callerHeartbeatAt;
 
     /** Last CALL_HEARTBEAT received from the receiver while the call is ACTIVE. */
     @Column(name = "receiver_heartbeat_at")
-    private LocalDateTime receiverHeartbeatAt;
+    private Instant receiverHeartbeatAt;
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now(ZoneOffset.UTC);
+        createdAt = Instant.now();
         if (expiresAt == null) {
             expiresAt = createdAt.plusSeconds(45);
         }

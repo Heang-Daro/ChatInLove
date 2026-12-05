@@ -9,8 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 
 @Slf4j
@@ -27,7 +26,7 @@ public class ExpiredUploadCleanupJob {
     @Scheduled(cron = "0 0 3 * * ?")
     public void cleanupAbandonedUploads() {
         log.info("Running scheduled cleanup for expired chunked upload sessions (TTL: {} hours)...", ttlHours);
-        LocalDateTime threshold = LocalDateTime.now(ZoneOffset.UTC).minusHours(ttlHours);
+        Instant threshold = Instant.now().minusSeconds(ttlHours * 60L * 60L);
 
         List<MediaUploadSession> expiredSessions = sessionRepo.findByStatusAndCreatedAtBefore(
                 MediaUploadSession.UploadStatus.UPLOADING, threshold);
@@ -42,7 +41,7 @@ public class ExpiredUploadCleanupJob {
                     }
                 }
                 session.setStatus(MediaUploadSession.UploadStatus.EXPIRED);
-                session.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+                session.setUpdatedAt(Instant.now());
                 sessionRepo.save(session);
             } catch (Exception e) {
                 log.error("Failed to clean up expired session {}: {}", session.getUploadId(), e.getMessage());

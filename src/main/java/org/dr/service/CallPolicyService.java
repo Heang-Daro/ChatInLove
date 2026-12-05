@@ -15,8 +15,7 @@ import org.dr.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -66,7 +65,7 @@ public class CallPolicyService {
     // ── Unified Lookup ─────────────────────────────────────────────────────────
 
     /** A RINGING call past its ring window is dead even if the sweeper has not marked it MISSED yet. */
-    private static boolean isLive(CallSession c, LocalDateTime now) {
+    private static boolean isLive(CallSession c, Instant now) {
         return c.getStatus() != CallSessionStatus.RINGING
                 || c.getExpiresAt() == null
                 || c.getExpiresAt().isAfter(now);
@@ -75,7 +74,7 @@ public class CallPolicyService {
     @Transactional(readOnly = true)
     public Optional<OpenCallInfo> findUserActiveOrRingingCall(String userId) {
         if (userId == null || userId.isBlank()) return Optional.empty();
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         List<CallSession> privateCalls = callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES);
         for (CallSession c : privateCalls) {
@@ -96,7 +95,7 @@ public class CallPolicyService {
     @Transactional(readOnly = true)
     public List<OpenCallInfo> findAllOpenCallsForUser(String userId) {
         if (userId == null || userId.isBlank()) return List.of();
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         List<OpenCallInfo> result = new ArrayList<>();
         List<CallSession> privateCalls = callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES);
@@ -122,7 +121,7 @@ public class CallPolicyService {
                                                   String sdpOffer,
                                                   String callType) {
         lockUsers(callerId, receiverId);
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         // 1. Private glare handling: check if B already has a live RINGING call to A FIRST
         List<CallSession> reverseRinging = callSessionRepo.findPrivateCallsByDirectionAndStatus(
@@ -301,7 +300,7 @@ public class CallPolicyService {
     @Transactional
     public AcceptCallResult acceptPrivateCallAtomic(String sessionId, String receiverId, String receiverDeviceId) {
         lockUsers(receiverId);
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         int updated = callSessionRepo.markAccepted(
                 sessionId,
@@ -390,7 +389,7 @@ public class CallPolicyService {
     @Transactional
     public List<EndedCallNotification> endOpenCallsForUserExcept(String userId, String keepCallId, CallEndReason reason) {
         List<EndedCallNotification> notifications = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
 
         // 1. Private calls
         List<CallSession> privateCalls = callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES);
@@ -460,7 +459,7 @@ public class CallPolicyService {
         CallSession s = found.get();
         if (!userId.equals(s.getCallerId()) && !userId.equals(s.getReceiverId())) return Optional.empty();
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
         int updated = callSessionRepo.endIfOpen(
                 sessionId,
                 OPEN_STATUSES,
@@ -490,7 +489,7 @@ public class CallPolicyService {
         }
         if (peerUserId == null || peerUserId.isBlank()) return Optional.empty();
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
         for (CallSession c : callSessionRepo.findOpenForUserOrdered(userId, OPEN_STATUSES)) {
             if (!isLive(c, now)) continue;
             String other = userId.equals(c.getCallerId()) ? c.getReceiverId() : c.getCallerId();
@@ -514,7 +513,7 @@ public class CallPolicyService {
         CallSession s = found.get();
         if (!receiverId.equals(s.getReceiverId())) return Optional.empty();
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
         int updated = callSessionRepo.endIfOpen(
                 sessionId,
                 List.of(CallSessionStatus.RINGING),
@@ -541,7 +540,7 @@ public class CallPolicyService {
         if (found.isEmpty()) return Optional.empty();
         CallSession s = found.get();
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
         int updated = callSessionRepo.endOpenById(
                 sessionId, OPEN_STATUSES, CallSessionStatus.ENDED, reason, now);
         if (updated == 0) return Optional.empty();
@@ -562,7 +561,7 @@ public class CallPolicyService {
      */
     @Transactional
     public boolean recordHeartbeat(String sessionId, String userId) {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Instant now = Instant.now();
         int n = callSessionRepo.touchCallerHeartbeat(sessionId, userId, CallSessionStatus.ACTIVE, now);
         n += callSessionRepo.touchReceiverHeartbeat(sessionId, userId, CallSessionStatus.ACTIVE, now);
         return n > 0;
@@ -570,7 +569,7 @@ public class CallPolicyService {
 
     /** Ends every ACTIVE call where a participant has been silent since before {@code cutoff}. */
     @Transactional
-    public List<CallSession> endStaleActiveCalls(LocalDateTime cutoff) {
+    public List<CallSession> endStaleActiveCalls(Instant cutoff) {
         List<CallSession> ended = new ArrayList<>();
         for (CallSession c : callSessionRepo.findStaleActive(CallSessionStatus.ACTIVE, cutoff)) {
             endCallBySystem(c.getId(), CallEndReason.DISCONNECTED).ifPresent(ended::add);
@@ -588,7 +587,7 @@ public class CallPolicyService {
             }
             if (g.getActiveParticipantIds().isEmpty()) {
                 g.setStatus(CallSessionStatus.ENDED);
-                g.setEndedAt(LocalDateTime.now(ZoneOffset.UTC));
+                g.setEndedAt(Instant.now());
             }
             return groupCallSessionRepo.save(g);
         });

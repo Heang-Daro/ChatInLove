@@ -3,8 +3,7 @@ package org.dr.controller;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,22 +17,31 @@ class ConversationControllerSinceParameterTest {
     @Test
     @DisplayName("An instant with a Z suffix is accepted (what the clients send)")
     void parsesInstantWithZulu() {
-        LocalDateTime parsed = ConversationController.parseSince("2026-11-16T07:00:00.000Z");
-        assertThat(parsed).isEqualTo(LocalDateTime.of(2026, 11, 16, 7, 0, 0));
+        Instant parsed = ConversationController.parseSince("2026-11-16T07:00:00.000Z");
+        assertThat(parsed).isEqualTo(Instant.parse("2026-11-16T07:00:00Z"));
     }
 
     @Test
     @DisplayName("An offset date time is converted to UTC")
     void parsesOffsetDateTime() {
-        LocalDateTime parsed = ConversationController.parseSince("2026-11-16T09:30:00+02:00");
-        assertThat(parsed).isEqualTo(LocalDateTime.of(2026, 11, 16, 7, 30, 0));
+        Instant parsed = ConversationController.parseSince("2026-11-16T09:30:00+02:00");
+        assertThat(parsed).isEqualTo(Instant.parse("2026-11-16T07:30:00Z"));
+    }
+
+    @Test
+    @DisplayName("Device offsets on both sides of UTC preserve the same instant")
+    void parsesPositiveAndNegativeDeviceOffsets() {
+        assertThat(ConversationController.parseSince("2026-11-16T14:00:00+07:00"))
+                .isEqualTo(Instant.parse("2026-11-16T07:00:00Z"));
+        assertThat(ConversationController.parseSince("2026-11-16T02:00:00-05:00"))
+                .isEqualTo(Instant.parse("2026-11-16T07:00:00Z"));
     }
 
     @Test
     @DisplayName("A local date time is accepted as UTC")
     void parsesLocalDateTime() {
-        LocalDateTime parsed = ConversationController.parseSince("2026-11-16T07:00:00");
-        assertThat(parsed).isEqualTo(LocalDateTime.of(2026, 11, 16, 7, 0, 0));
+        Instant parsed = ConversationController.parseSince("2026-11-16T07:00:00");
+        assertThat(parsed).isEqualTo(Instant.parse("2026-11-16T07:00:00Z"));
     }
 
     @Test
@@ -47,8 +55,7 @@ class ConversationControllerSinceParameterTest {
     @Test
     @DisplayName("The parsed value is the UTC wall clock time")
     void isUtc() {
-        LocalDateTime parsed = ConversationController.parseSince("2026-11-16T07:00:00.000Z");
-        assertThat(parsed.atZone(ZoneOffset.UTC).toInstant())
-                .isEqualTo(java.time.Instant.parse("2026-11-16T07:00:00.000Z"));
+        Instant parsed = ConversationController.parseSince("2026-11-16T07:00:00.000Z");
+        assertThat(parsed).isEqualTo(Instant.parse("2026-11-16T07:00:00.000Z"));
     }
 }

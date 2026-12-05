@@ -17,8 +17,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -106,7 +105,7 @@ public class CallSweeperJob {
         if (!callProperties.isHeartbeatEnforced()) {
             return;
         }
-        LocalDateTime cutoff = LocalDateTime.now(ZoneOffset.UTC)
+        Instant cutoff = Instant.now()
                 .minusSeconds(callProperties.getHeartbeatTimeoutSeconds());
         for (CallSession c : callPolicyService.endStaleActiveCalls(cutoff)) {
             log.info("[CallSweeper] heartbeat timeout, ended call {}", c.getId());

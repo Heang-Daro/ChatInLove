@@ -1,14 +1,17 @@
--- Existing timezone-free values were written as UTC by the application.
--- Convert them as UTC instants so PostgreSQL stores and compares them with zones.
 DO $$
 DECLARE
     timestamp_column RECORD;
 BEGIN
     FOR timestamp_column IN
-        SELECT table_schema, table_name, column_name
-        FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND data_type = 'timestamp without time zone'
+        SELECT c.table_schema, c.table_name, c.column_name
+        FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON c.table_schema = t.table_schema
+         AND c.table_name = t.table_name
+        WHERE c.table_schema = current_schema()
+          AND t.table_type = 'BASE TABLE'
+          AND c.table_name <> 'flyway_schema_history'
+          AND c.data_type = 'timestamp without time zone'
     LOOP
         EXECUTE format(
             'ALTER TABLE %I.%I ALTER COLUMN %I TYPE TIMESTAMPTZ USING %I AT TIME ZONE %L',

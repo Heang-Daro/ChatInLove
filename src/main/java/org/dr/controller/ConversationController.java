@@ -3,9 +3,12 @@ package org.dr.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.request.AddMembersRequest;
 import org.dr.dto.request.CreateGroupConversationRequest;
 import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
+import org.dr.dto.request.UpdateMemberPermissionsRequest;
+import org.dr.dto.response.ConversationMemberResponse;
 import org.dr.dto.response.ConversationResponse;
 import org.dr.dto.response.MessageResponse;
 import org.dr.model.User;
@@ -20,6 +23,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.List;
 import java.time.OffsetDateTime;
 
 @RestController
@@ -101,6 +105,45 @@ public class ConversationController {
     public ResponseEntity<ConversationResponse> getConversation(@PathVariable String id,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(conversationService.getConversation(id, user.getId()));
+    }
+
+    @RequestMapping(value = "/{id}/background", method = {RequestMethod.PATCH, RequestMethod.PUT})
+    public ResponseEntity<ConversationResponse> updateBackgroundTemplate(@PathVariable String id,
+            @AuthenticationPrincipal User user,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        String template = body != null ? body.get("backgroundTemplate") : null;
+        return ResponseEntity.ok(conversationService.updateBackgroundTemplate(id, user.getId(), template));
+    }
+
+    @GetMapping("/{id}/members")
+    public ResponseEntity<List<ConversationMemberResponse>> getMembers(@PathVariable String id,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(conversationService.getMembers(id, user.getId()));
+    }
+
+    @PostMapping("/{id}/members")
+    public ResponseEntity<ConversationResponse> addMembers(@PathVariable String id,
+            @AuthenticationPrincipal User user,
+            @Valid @RequestBody AddMembersRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(conversationService.addMembers(id, user.getId(), request));
+    }
+
+    @DeleteMapping("/{id}/members/{memberUserId}")
+    public ResponseEntity<Void> removeMember(@PathVariable String id,
+            @PathVariable String memberUserId,
+            @AuthenticationPrincipal User user) {
+        conversationService.removeMember(id, user.getId(), memberUserId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @RequestMapping(value = "/{id}/members/{memberUserId}/permissions", method = {RequestMethod.PATCH, RequestMethod.PUT})
+    public ResponseEntity<ConversationMemberResponse> updateMemberPermissions(@PathVariable String id,
+            @PathVariable String memberUserId,
+            @AuthenticationPrincipal User user,
+            @RequestBody(required = false) UpdateMemberPermissionsRequest request) {
+        return ResponseEntity.ok(
+                conversationService.updateMemberPermissions(id, user.getId(), memberUserId, request));
     }
 
     @PostMapping("/private")

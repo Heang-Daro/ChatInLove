@@ -34,6 +34,10 @@ public class Conversation {
     @Column(nullable = true)
     private String description;
 
+    /** Optional chat background template identifier or URL for this conversation. */
+    @Column(nullable = true, length = 255)
+    private String backgroundTemplate;
+
     @Column(nullable = true, unique = true)
     private String privateKey;
 

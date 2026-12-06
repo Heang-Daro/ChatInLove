@@ -50,8 +50,43 @@ public class ConversationMember {
     @Column(nullable = true)
     private String lastReadMessageId;
 
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean canSendMessages = true;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean canSendMedia = true;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean canAddMembers = false;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean canRemoveMembers = false;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean canEditGroupInfo = false;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean canStartCalls = true;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
+
+    public void applyDefaultPermissionsForRole(ConversationMemberRole targetRole) {
+        boolean isPrivileged = targetRole == ConversationMemberRole.OWNER
+                || targetRole == ConversationMemberRole.ADMIN;
+        this.canSendMessages = true;
+        this.canSendMedia = true;
+        this.canStartCalls = true;
+        this.canAddMembers = isPrivileged;
+        this.canRemoveMembers = isPrivileged;
+        this.canEditGroupInfo = isPrivileged;
+    }
 
     @PrePersist
     protected void onCreate() {

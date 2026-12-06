@@ -1,5 +1,6 @@
 package org.dr.ws;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.dto.request.SendMessageRequest;
@@ -43,6 +44,7 @@ public class SignalingController {
     private final PresenceService presenceService;
     private final FcmService fcmService;
     private final MessageService messageService;
+    private final ObjectMapper objectMapper;
 
     // ── 1-to-1 signaling ─────────────────────────────────────────────────────
 
@@ -72,6 +74,7 @@ public class SignalingController {
             case "CALL_TAKEOVER_RESPONSE" -> handleTakeoverResponse(callerId, callerDeviceId, payload);
             case "CALL_CANCEL", "CALL_HANGUP", "CALL_ENDED" -> handleCallEnd(callerId, targetUserId, payload);
             case "CALL_HEARTBEAT" -> handleHeartbeat(callerId, websocketSessionId, payload);
+            case "CALL_RENEGOTIATE" -> messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
             default -> messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
         }
     }
@@ -150,9 +153,11 @@ public class SignalingController {
         messaging.convertAndSendToUser(callerId, "/queue/signal", created);
 
         String callerName = callerId;
+        String callerAvatar = null;
         var callerOpt = userRepository.findById(callerId);
         if (callerOpt.isPresent()) {
             callerName = callerOpt.get().getUsername();
+            callerAvatar = callerOpt.get().getProfileImageUrl();
         }
 
         // Deliver via STOMP socket to receiver
@@ -163,12 +168,10 @@ public class SignalingController {
         incomingPayload.put("type", "INCOMING_CALL");
         messaging.convertAndSendToUser(receiverId, "/queue/signal", incomingPayload);
 
-        // Send high-priority FCM data push
-        var receiverOpt = userRepository.findById(receiverId);
-        if (receiverOpt.isPresent() && receiverOpt.get().getFcmToken() != null) {
-            String fcmToken = receiverOpt.get().getFcmToken();
-            log.info("[Signal] Sending high-priority FCM call push to receiver {} (token={})", receiverId, fcmToken);
-            fcmService.sendIncomingCallPush(fcmToken, callerId, callerName, session.getId(), convId, callType, result.isCallWaiting());
+        // Send high-priority data-only FCM push when receiver has no active WebSocket/STOMP session
+        if (!presenceService.isOnline(receiverId)) {
+            sendPrivateCallFcmPush(receiverId, callerId, callerName, callerAvatar,
+                    session.getId(), convId, callType, extractSdpJson(payload));
         }
     }
 
@@ -278,6 +281,16 @@ public class SignalingController {
         // convertAndSendToUser reaches EVERY device of the peer, so a cancelled RINGING call
         // stops ringing on all of the callee's devices.
         messaging.convertAndSendToUser(peerId, "/queue/signal", payload);
+
+        // Also send data-only FCM push if peer is offline/killed so CallKit dismisses
+        if (!presenceService.isOnline(peerId)) {
+            String convId = payload.getOrDefault("conversationId", "").toString();
+            userRepository.findById(peerId).ifPresent(peer -> {
+                if (peer.getFcmToken() != null && !peer.getFcmToken().isBlank()) {
+                    fcmService.sendCallCancelPush(peer.getFcmToken(), "CALL_ENDED", s.getId(), convId, userId, "NORMAL");
+                }
+            });
+        }
     }
 
     // ── CALL_HEARTBEAT ────────────────────────────────────────────────────────
@@ -347,6 +360,13 @@ public class SignalingController {
                 offerPayload.put("callType", newSession.getCallType().name());
                 offerPayload.put("sdp", newSession.getSdpOffer() != null ? newSession.getSdpOffer() : "");
                 messaging.convertAndSendToUser(newSession.getReceiverId(), "/queue/signal", offerPayload);
+                if (!presenceService.isOnline(newSession.getReceiverId())) {
+                    var callerOpt = userRepository.findById(userId);
+                    String callerName = callerOpt.map(u -> u.getUsername()).orElse(userId);
+                    String callerAvatar = callerOpt.map(u -> u.getProfileImageUrl()).orElse(null);
+                    sendPrivateCallFcmPush(newSession.getReceiverId(), userId, callerName, callerAvatar,
+                            newSession.getId(), "", newSession.getCallType().name(), newSession.getSdpOffer());
+                }
             } else if (approval.getNewGroupCallSession() != null) {
                 GroupCallSession newGroup = approval.getNewGroupCallSession();
                 Map<String, Object> groupPayload = new HashMap<>();
@@ -356,6 +376,7 @@ public class SignalingController {
                 groupPayload.put("conversationId", newGroup.getConversationId());
                 groupPayload.put("callType", newGroup.getCallType().name());
                 broadcastToGroupMembers(newGroup.getConversationId(), userId, groupPayload);
+                sendGroupCallFcmPush(newGroup.getConversationId(), userId, newGroup.getId(), newGroup.getCallType().name());
             }
         } else {
             TakeoverApprovalResult denial = callPolicyService.denyTakeover(requestId, userId, responderDeviceId);
@@ -446,6 +467,7 @@ public class SignalingController {
         }
 
         broadcastToGroupMembers(conversationId, callerId, payload);
+        sendGroupCallFcmPush(conversationId, callerId, gcs.getId(), callType);
     }
 
     // ── JOIN_CALL / LEAVE_CALL ────────────────────────────────────────────────
@@ -537,6 +559,84 @@ public class SignalingController {
                 if (memberId.equals(senderUserId)) continue;
                 messaging.convertAndSendToUser(memberId, "/queue/signal", payload);
             }
+        }
+    }
+
+    private void sendPrivateCallFcmPush(String receiverId,
+                                        String callerId,
+                                        String callerName,
+                                        String callerAvatar,
+                                        String callSessionId,
+                                        String conversationId,
+                                        String callType,
+                                        String sdpJson) {
+        userRepository.findById(receiverId).ifPresent(receiver -> {
+            String fcmToken = receiver.getFcmToken();
+            if (fcmToken != null && !fcmToken.isBlank()) {
+                log.info("[Signal] Sending high-priority data-only FCM call push to offline receiver {}", receiverId);
+                fcmService.sendIncomingCallPush(
+                        fcmToken,
+                        "INCOMING_CALL",
+                        callerId,
+                        callerName,
+                        callSessionId,
+                        conversationId,
+                        callType,
+                        false,
+                        null,
+                        sdpJson,
+                        callerAvatar
+                );
+            }
+        });
+    }
+
+    private void sendGroupCallFcmPush(String conversationId,
+                                      String callerId,
+                                      String callSessionId,
+                                      String callType) {
+        var conv = conversationRepository.findById(conversationId).orElse(null);
+        if (conv == null || conv.getMembers() == null) return;
+
+        var callerOpt = userRepository.findById(callerId);
+        String callerName = callerOpt.map(u -> u.getUsername()).orElse(callerId);
+        String callerAvatar = callerOpt.map(u -> u.getProfileImageUrl()).orElse(null);
+        String groupName = conv.getName();
+
+        for (var member : conv.getMembers()) {
+            if (member.getLeftAt() != null || member.getUser() == null) continue;
+            String memberId = member.getUser().getId();
+            if (memberId.equals(callerId)) continue;
+            if (presenceService.isOnline(memberId)) continue;
+
+            String fcmToken = member.getUser().getFcmToken();
+            if (fcmToken != null && !fcmToken.isBlank()) {
+                log.info("[Signal] Sending high-priority data-only FCM group call push to offline member {}", memberId);
+                fcmService.sendIncomingCallPush(
+                        fcmToken,
+                        "GROUP_CALL_STARTED",
+                        callerId,
+                        callerName,
+                        callSessionId,
+                        conversationId,
+                        callType,
+                        true,
+                        groupName,
+                        null,
+                        callerAvatar
+                );
+            }
+        }
+    }
+
+    private String extractSdpJson(Map<String, Object> payload) {
+        Object sdp = payload.get("sdp");
+        if (sdp == null) return "";
+        if (sdp instanceof String s) return s;
+        try {
+            return objectMapper.writeValueAsString(sdp);
+        } catch (Exception e) {
+            return extractSdp(payload);
         }
     }
 

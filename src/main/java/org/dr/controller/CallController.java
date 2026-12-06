@@ -10,7 +10,9 @@ import org.dr.model.User;
 import org.dr.repository.CallSessionRepository;
 import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.GroupCallSessionRepository;
+import org.dr.repository.UserRepository;
 import org.dr.service.CallPolicyService;
+import org.dr.service.FcmService;
 import org.dr.service.PresenceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,7 +38,9 @@ public class CallController {
     private final CallSessionRepository callSessionRepository;
     private final GroupCallSessionRepository groupCallSessionRepository;
     private final ConversationMemberRepository conversationMemberRepository;
+    private final UserRepository userRepository;
     private final PresenceService presenceService;
+    private final FcmService fcmService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /**
@@ -194,6 +198,13 @@ public class CallController {
 
             if (targetId != null) {
                 messagingTemplate.convertAndSendToUser(targetId, "/queue/signal", signal);
+                if (!presenceService.isOnline(targetId)) {
+                    userRepository.findById(targetId).ifPresent(peer -> {
+                        if (peer.getFcmToken() != null && !peer.getFcmToken().isBlank()) {
+                            fcmService.sendCallCancelPush(peer.getFcmToken(), "CALL_ENDED", callId, "", userId, "NORMAL");
+                        }
+                    });
+                }
             }
             messagingTemplate.convertAndSend("/topic/call/" + callId, signal);
             return ResponseEntity.ok(Map.of("status", "ENDED"));

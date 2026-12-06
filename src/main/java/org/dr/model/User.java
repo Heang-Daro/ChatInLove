@@ -48,6 +48,10 @@ public class User implements UserDetails {
     @Column(nullable = true, length = 1024)
     private String fcmToken;
 
+    /** Optional iOS PushKit VoIP token for CallKit wake-up. */
+    @Column(nullable = true, length = 1024)
+    private String voipToken;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private UserRole role;

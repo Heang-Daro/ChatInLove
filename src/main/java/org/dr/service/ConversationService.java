@@ -2,10 +2,13 @@ package org.dr.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.request.AddMembersRequest;
 import org.dr.dto.request.CreateGroupConversationRequest;
 import org.dr.dto.request.CreatePrivateConversationRequest;
+import org.dr.dto.request.UpdateMemberPermissionsRequest;
 import org.dr.dto.response.ConversationMemberResponse;
 import org.dr.dto.response.ConversationResponse;
+import org.dr.dto.response.MemberPermissionsResponse;
 import org.dr.dto.response.MessageResponse;
 import org.dr.exception.ResourceNotFoundException;
 import org.dr.exception.UnauthorizedException;
@@ -62,6 +65,21 @@ public class ConversationService {
         return toResponseSlice(conversations, true);
     }
 
+    @Transactional
+    public ConversationResponse updateBackgroundTemplate(String conversationId, String userId, String backgroundTemplate) {
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+        if (!conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(conversationId, userId)) {
+            throw new UnauthorizedException("User is not a member of this conversation");
+        }
+        String normalized = (backgroundTemplate == null || backgroundTemplate.isBlank())
+                ? null
+                : backgroundTemplate.trim();
+        conversation.setBackgroundTemplate(normalized);
+        conversationRepository.save(conversation);
+        return toResponses(List.of(conversation), false).get(0);
+    }
+
     @Transactional(readOnly = true)
     public ConversationResponse getConversation(String conversationId, String userId) {
         Conversation conversation = conversationRepository.findById(conversationId)
@@ -92,7 +110,7 @@ public class ConversationService {
                 .status(ConversationStatus.ACCEPTED)
                 .build();
         conversation = conversationRepository.save(conversation);
-        addMember(conversation, creator, ConversationMemberRole.ADMIN);
+        addMember(conversation, creator, ConversationMemberRole.OWNER);
 
         if (request.memberIds() != null) {
             for (String memberId : request.memberIds()) {
@@ -160,6 +178,153 @@ public class ConversationService {
     }
 
     @Transactional
+    public ConversationResponse addMembers(String conversationId, String actorUserId, AddMembersRequest request) {
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+        if (conversation.getType() != ConversationType.GROUP) {
+            throw new IllegalArgumentException("Members can only be added to group conversations");
+        }
+
+        ConversationMember actor = requireActiveMember(conversationId, actorUserId);
+        if (!isPrivilegedRole(actor.getRole()) && !actor.isCanAddMembers()) {
+            throw new UnauthorizedException("You do not have permission to add members");
+        }
+
+        ConversationMemberRole targetRole = request.role() != null ? request.role() : ConversationMemberRole.MEMBER;
+        if (targetRole == ConversationMemberRole.OWNER) {
+            throw new UnauthorizedException("Cannot assign OWNER role when adding members");
+        }
+        if (targetRole == ConversationMemberRole.ADMIN && !isPrivilegedRole(actor.getRole())) {
+            throw new UnauthorizedException("Only group owners or admins can add members as ADMIN");
+        }
+
+        for (String targetUserId : request.userIds()) {
+            if (targetUserId == null || targetUserId.isBlank()) continue;
+            User targetUser = userRepository.findById(targetUserId.trim())
+                    .orElseThrow(() -> new ResourceNotFoundException("User not found: " + targetUserId));
+
+            var existingOpt = conversationMemberRepository.findByConversationIdAndUserId(conversationId, targetUser.getId());
+            if (existingOpt.isPresent()) {
+                ConversationMember existing = existingOpt.get();
+                if (existing.getLeftAt() == null) {
+                    continue; // already an active member
+                }
+                existing.setLeftAt(null);
+                existing.setJoinedAt(Instant.now());
+                existing.setRole(targetRole);
+                existing.applyDefaultPermissionsForRole(targetRole);
+                applyPermissionOverrides(existing, request.permissions());
+                conversationMemberRepository.save(existing);
+            } else {
+                ConversationMember member = ConversationMember.builder()
+                        .conversation(conversation)
+                        .user(targetUser)
+                        .role(targetRole)
+                        .joinedAt(Instant.now())
+                        .build();
+                member.applyDefaultPermissionsForRole(targetRole);
+                applyPermissionOverrides(member, request.permissions());
+                conversationMemberRepository.save(member);
+            }
+        }
+
+        return toResponses(List.of(conversation), false).get(0);
+    }
+
+    @Transactional
+    public void removeMember(String conversationId, String actorUserId, String targetUserId) {
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+        if (conversation.getType() != ConversationType.GROUP) {
+            throw new IllegalArgumentException("Members can only be removed from group conversations");
+        }
+
+        ConversationMember actor = requireActiveMember(conversationId, actorUserId);
+        ConversationMember target = requireActiveMember(conversationId, targetUserId);
+
+        boolean isSelf = actorUserId.equals(targetUserId);
+        if (!isSelf) {
+            if (!isPrivilegedRole(actor.getRole()) && !actor.isCanRemoveMembers()) {
+                throw new UnauthorizedException("You do not have permission to remove members");
+            }
+            if (target.getRole() == ConversationMemberRole.OWNER && actor.getRole() != ConversationMemberRole.OWNER) {
+                throw new UnauthorizedException("Only an owner can remove another owner");
+            }
+        }
+
+        target.setLeftAt(Instant.now());
+        conversationMemberRepository.save(target);
+    }
+
+    @Transactional
+    public ConversationMemberResponse updateMemberPermissions(String conversationId,
+                                                            String actorUserId,
+                                                            String targetUserId,
+                                                            UpdateMemberPermissionsRequest request) {
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+        if (conversation.getType() != ConversationType.GROUP) {
+            throw new IllegalArgumentException("Member permissions are only supported in group conversations");
+        }
+
+        ConversationMember actor = requireActiveMember(conversationId, actorUserId);
+        if (!isPrivilegedRole(actor.getRole())) {
+            throw new UnauthorizedException("Only group owners or admins can update member permissions");
+        }
+
+        ConversationMember target = requireActiveMember(conversationId, targetUserId);
+        if (target.getRole() == ConversationMemberRole.OWNER && actor.getRole() != ConversationMemberRole.OWNER) {
+            throw new UnauthorizedException("Only an owner can modify an owner's permissions");
+        }
+
+        if (request != null) {
+            if (request.role() != null && request.role() != target.getRole()) {
+                if (request.role() == ConversationMemberRole.OWNER && actor.getRole() != ConversationMemberRole.OWNER) {
+                    throw new UnauthorizedException("Only an owner can promote another member to OWNER");
+                }
+                target.setRole(request.role());
+                target.applyDefaultPermissionsForRole(request.role());
+            }
+            applyPermissionOverrides(target, request);
+        }
+
+        ConversationMember saved = conversationMemberRepository.save(target);
+        return toMemberResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ConversationMemberResponse> getMembers(String conversationId, String actorUserId) {
+        requireActiveMember(conversationId, actorUserId);
+        return conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId)
+                .stream()
+                .map(this::toMemberResponse)
+                .collect(Collectors.toList());
+    }
+
+    private ConversationMember requireActiveMember(String conversationId, String userId) {
+        ConversationMember member = conversationMemberRepository.findByConversationIdAndUserId(conversationId, userId)
+                .orElseThrow(() -> new UnauthorizedException("User is not a member of this conversation"));
+        if (member.getLeftAt() != null) {
+            throw new UnauthorizedException("User is no longer an active member of this conversation");
+        }
+        return member;
+    }
+
+    private boolean isPrivilegedRole(ConversationMemberRole role) {
+        return role == ConversationMemberRole.OWNER || role == ConversationMemberRole.ADMIN;
+    }
+
+    private void applyPermissionOverrides(ConversationMember member, UpdateMemberPermissionsRequest req) {
+        if (req == null) return;
+        if (req.canSendMessages() != null) member.setCanSendMessages(req.canSendMessages());
+        if (req.canSendMedia() != null) member.setCanSendMedia(req.canSendMedia());
+        if (req.canAddMembers() != null) member.setCanAddMembers(req.canAddMembers());
+        if (req.canRemoveMembers() != null) member.setCanRemoveMembers(req.canRemoveMembers());
+        if (req.canEditGroupInfo() != null) member.setCanEditGroupInfo(req.canEditGroupInfo());
+        if (req.canStartCalls() != null) member.setCanStartCalls(req.canStartCalls());
+    }
+
+    @Transactional
     private void addMember(Conversation conversation, User user, ConversationMemberRole role) {
         ConversationMember member = ConversationMember.builder()
                 .conversation(conversation)
@@ -167,6 +332,7 @@ public class ConversationService {
                 .role(role)
                 .joinedAt(Instant.now())
                 .build();
+        member.applyDefaultPermissionsForRole(role);
         conversationMemberRepository.save(member);
     }
 
@@ -246,6 +412,7 @@ public class ConversationService {
                                 ? ConversationStatus.ACCEPTED
                                 : conversation.getStatus())
                         .requesterId(conversation.getRequesterId())
+                        .backgroundTemplate(conversation.getBackgroundTemplate())
                         .build())
                 .collect(Collectors.toList());
     }
@@ -258,6 +425,14 @@ public class ConversationService {
                 .joinedAt(member.getJoinedAt())
                 .leftAt(member.getLeftAt())
                 .profileImageUrl(member.getUser().getProfileImageUrl())
+                .permissions(MemberPermissionsResponse.builder()
+                        .canSendMessages(member.isCanSendMessages())
+                        .canSendMedia(member.isCanSendMedia())
+                        .canAddMembers(member.isCanAddMembers())
+                        .canRemoveMembers(member.isCanRemoveMembers())
+                        .canEditGroupInfo(member.isCanEditGroupInfo())
+                        .canStartCalls(member.isCanStartCalls())
+                        .build())
                 .build();
     }
 

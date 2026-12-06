@@ -60,17 +60,24 @@ public class PublicUserController {
         }).orElse(ResponseEntity.notFound().build());
     }
 
-    /** POST /api/users/fcm-token — update current user's FCM registration token */
-    @PostMapping("/fcm-token")
+    /** POST /api/users/fcm-token or /api/users/push-tokens — update current user's FCM/VoIP push tokens */
+    @PostMapping({"/fcm-token", "/push-tokens"})
     public ResponseEntity<Void> updateFcmToken(
             @org.springframework.security.core.annotation.AuthenticationPrincipal User principal,
-            @RequestBody java.util.Map<String, String> body) {
+            @RequestBody(required = false) java.util.Map<String, String> body) {
         if (principal == null) return ResponseEntity.status(401).build();
-        String token = body.get("fcmToken");
-        if (token != null && !token.isBlank()) {
+        if (body == null) return ResponseEntity.ok().build();
+
+        String fcmToken = body.get("fcmToken");
+        String voipToken = body.get("voipToken");
+        boolean hasFcm = fcmToken != null && !fcmToken.isBlank();
+        boolean hasVoip = voipToken != null && !voipToken.isBlank();
+
+        if (hasFcm || hasVoip) {
             User user = repository.findById(principal.getId()).orElse(null);
             if (user != null) {
-                user.setFcmToken(token.trim());
+                if (hasFcm) user.setFcmToken(fcmToken.trim());
+                if (hasVoip) user.setVoipToken(voipToken.trim());
                 repository.save(user);
             }
         }

@@ -7,6 +7,8 @@ uploads/
 .env.*
 !.env.example
 src/main/resources/firebase-service-account.json
+firebase-service-account.json
+serviceAccountKey.json
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

@@ -6,12 +6,14 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
+import org.dr.dto.request.UpdateLiveLocationRequest;
 import org.dr.dto.response.MessageResponse;
 import org.dr.model.Conversation;
 import org.dr.model.ConversationMember;
 import org.dr.model.User;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.UserRepository;
+import org.dr.service.LiveLocationService;
 import org.dr.service.MessageService;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -30,6 +32,7 @@ import java.security.Principal;
 @Slf4j
 public class ChatSocketController {
     private final MessageService messageService;
+    private final LiveLocationService liveLocationService;
     private final SimpMessagingTemplate messagingTemplate;
     private final UserRepository userRepository;
     private final ConversationRepository conversationRepository;
@@ -160,6 +163,29 @@ public class ChatSocketController {
         }
         
         return null;
+    }
+
+    /**
+     * Handle real-time live location coordinate updates.
+     * Client sends to: /app/chat.live-location/{conversationId}
+     * Broadcasts to: /topic/conversations/{conversationId}/live-location
+     */
+    @MessageMapping("/chat.live-location/{conversationId}")
+    public void handleLiveLocationUpdate(
+            @DestinationVariable String conversationId,
+            @Valid @Payload UpdateLiveLocationRequest request,
+            Principal principal) {
+        String userId = extractUserId(principal);
+        if (request.sessionId() == null || request.sessionId().isBlank()) {
+            log.debug("[LiveLocation] STOMP update missing sessionId from user {}", userId);
+            return;
+        }
+        try {
+            liveLocationService.updateLiveLocation(conversationId, request.sessionId(), userId, request);
+        } catch (Exception e) {
+            log.debug("[LiveLocation] STOMP update ignored for session {} user {}: {}",
+                    request.sessionId(), userId, e.getMessage());
+        }
     }
 
     private String extractUserId(Principal principal) {

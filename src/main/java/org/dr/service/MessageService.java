@@ -183,7 +183,7 @@ public class MessageService {
     @Transactional
     public void markAllMessagesAsRead(String conversationId) { messageRepository.markAllAsRead(conversationId); }
 
-    private MessageResponse toResponse(Message message) {
+    public MessageResponse toResponse(Message message) {
         return MessageResponse.builder()
                 .id(message.getId())
                 .conversationId(message.getConversation().getId())

@@ -40,7 +40,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users/online", "/api/users/*/presence").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/google").permitAll()
                 .requestMatchers("/error", "/ws/**", "/chat", "/uploads/**").permitAll()
                 .requestMatchers("/storage/v1/object/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/media/stream/**", "/api/media/hls/**").permitAll()

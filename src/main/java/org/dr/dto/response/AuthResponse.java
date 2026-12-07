@@ -10,6 +10,8 @@ public record AuthResponse(
         String accessToken,
         String refreshToken,
         Long expiresIn,
-        String tokenType
+        String tokenType,
+        String username,
+        Boolean isNewUser
 ) {
 }

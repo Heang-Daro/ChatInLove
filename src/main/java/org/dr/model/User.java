@@ -56,6 +56,13 @@ public class User implements UserDetails {
     @Column(nullable = false)
     private UserRole role;
 
+    @Builder.Default
+    @Column(name = "auth_provider", nullable = false, length = 32)
+    private String authProvider = "LOCAL";
+
+    @Column(name = "provider_id", length = 255)
+    private String providerId;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 

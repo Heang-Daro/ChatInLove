@@ -5,10 +5,12 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.dr.dto.request.ChangePasswordRequest;
 import org.dr.dto.request.DeviceLocationRequest;
+import org.dr.dto.request.GoogleAuthRequest;
 import org.dr.dto.request.LoginRequest;
 import org.dr.dto.request.RefreshTokenRequest;
 import org.dr.dto.request.RegisterRequest;
 import org.dr.dto.request.UpdateProfileRequest;
+import org.dr.dto.request.UpdateUsernameRequest;
 import org.dr.dto.response.AuthResponse;
 import org.dr.dto.response.DeviceSessionResponse;
 import org.dr.dto.response.UserResponse;
@@ -44,6 +46,17 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<AuthResponse> googleAuth(@Valid @RequestBody GoogleAuthRequest request) {
+        return ResponseEntity.ok(authService.authenticateWithGoogle(request));
+    }
+
+    @RequestMapping(value = "/username", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ResponseEntity<UserResponse> updateUsername(@AuthenticationPrincipal User user,
+            @Valid @RequestBody UpdateUsernameRequest request) {
+        return ResponseEntity.ok(authService.updateUsername(user.getId(), request.username()));
     }
 
     @PostMapping("/refresh")

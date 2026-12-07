@@ -3,6 +3,7 @@ package org.dr.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.dto.request.DeviceLocationRequest;
+import org.dr.dto.request.GoogleAuthRequest;
 import org.dr.dto.request.LoginRequest;
 import org.dr.dto.request.RefreshTokenRequest;
 import org.dr.dto.request.RegisterRequest;
@@ -17,6 +18,9 @@ import org.dr.model.User;
 import org.dr.model.enums.DeviceType;
 import org.dr.repository.DeviceSessionRepository;
 import org.dr.repository.UserRepository;
+import org.dr.service.auth.AuthCommand;
+import org.dr.service.auth.AuthOutcome;
+import org.dr.service.auth.AuthProviderBridge;
 import org.dr.util.TokenGenerator;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -29,6 +33,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -40,37 +48,78 @@ public class AuthenticationService {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
     private final DeviceLocationResolver locationResolver;
+    private final List<AuthProviderBridge> providerBridges;
+
+    private Map<String, AuthProviderBridge> bridgeMap;
+
+    private AuthProviderBridge resolveBridge(String provider) {
+        if (bridgeMap == null) {
+            bridgeMap = providerBridges.stream()
+                    .collect(Collectors.toMap(b -> b.providerName().toUpperCase(), Function.identity()));
+        }
+        AuthProviderBridge bridge = bridgeMap.get(provider);
+        if (bridge == null) {
+            throw new IllegalArgumentException("Unsupported auth provider: " + provider);
+        }
+        return bridge;
+    }
 
     // -------------------------------------------------------------------------
-    // Auth
+    // Auth (Bridge abstraction)
     // -------------------------------------------------------------------------
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        String normalizedEmail = request.email().trim().toLowerCase();
-        if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new DuplicateResourceException("Email already registered: " + normalizedEmail);
-        }
-        User user = User.builder()
-                .email(normalizedEmail)
-                .username(request.username())
-                .passwordHash(passwordEncoder.encode(request.password()))
-                .build();
-        user = userRepository.save(user);
-        log.info("User registered: {}", user.getEmail());
-        return createDeviceSessionAndReturnAuth(user, request.location());
+        return authenticate(new AuthCommand(
+                request.provider(),
+                true,
+                request.email(),
+                request.password(),
+                request.username(),
+                request.idToken(),
+                request.location()
+        ));
     }
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        String normalizedEmail = request.email().trim().toLowerCase();
-        User user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password"));
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new InvalidCredentialsException("Invalid email or password");
-        }
-        log.info("User logged in: {}", user.getEmail());
-        return createDeviceSessionAndReturnAuth(user, request.location());
+        return authenticate(new AuthCommand(
+                request.provider(),
+                false,
+                request.email(),
+                request.password(),
+                request.username(),
+                request.idToken(),
+                request.location()
+        ));
+    }
+
+    @Transactional
+    public AuthResponse authenticateWithGoogle(GoogleAuthRequest request) {
+        return authenticate(new AuthCommand(
+                "GOOGLE",
+                false,
+                null,
+                null,
+                request.username(),
+                request.idToken(),
+                request.location()
+        ));
+    }
+
+    @Transactional
+    public AuthResponse authenticate(AuthCommand command) {
+        AuthProviderBridge bridge = resolveBridge(command.resolvedProvider());
+        AuthOutcome outcome = bridge.authenticate(command);
+        return createDeviceSessionAndReturnAuth(outcome.user(), command.location(), outcome.isNewUser());
+    }
+
+    @Transactional
+    public UserResponse updateUsername(String userId, String username) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        user.setUsername(username.trim());
+        return toUserResponse(userRepository.save(user));
     }
 
     @Transactional
@@ -173,7 +222,7 @@ public class AuthenticationService {
     // -------------------------------------------------------------------------
 
     @Transactional
-    private AuthResponse createDeviceSessionAndReturnAuth(User user, DeviceLocationRequest bodyLocation) {
+    private AuthResponse createDeviceSessionAndReturnAuth(User user, DeviceLocationRequest bodyLocation, boolean isNewUser) {
         ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         HttpServletRequest request = attributes == null ? null : attributes.getRequest();
 
@@ -209,6 +258,8 @@ public class AuthenticationService {
                 .refreshToken(refreshToken)
                 .tokenType("Bearer")
                 .expiresIn((long) jwtService.getExpirationTimeInSeconds(accessToken))
+                .username(user.getUsername())
+                .isNewUser(isNewUser)
                 .build();
     }
 

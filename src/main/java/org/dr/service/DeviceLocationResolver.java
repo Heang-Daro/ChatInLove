@@ -44,19 +44,24 @@ public class DeviceLocationResolver {
     @Value("${location.autodetect-private-ip:false}")
     private boolean autodetectPrivateIp;
 
-    private UserAgentParser uaParser;
+    private volatile UserAgentParser uaParser;
 
     @PostConstruct
     void init() {
-        try {
-            uaParser = new UserAgentService().loadParser(List.of(
-                    BrowsCapField.BROWSER,
-                    BrowsCapField.DEVICE_TYPE,
-                    BrowsCapField.DEVICE_NAME,
-                    BrowsCapField.PLATFORM));
-        } catch (Exception e) {
-            log.warn("Browscap parser unavailable, device detection falls back to caller: {}", e.getMessage());
-        }
+        Thread loader = new Thread(() -> {
+            try {
+                uaParser = new UserAgentService().loadParser(List.of(
+                        BrowsCapField.BROWSER,
+                        BrowsCapField.DEVICE_TYPE,
+                        BrowsCapField.DEVICE_NAME,
+                        BrowsCapField.PLATFORM));
+                log.info("Browscap UserAgentParser loaded");
+            } catch (Exception e) {
+                log.warn("Browscap parser unavailable, device detection falls back to caller: {}", e.getMessage());
+            }
+        }, "browscap-loader");
+        loader.setDaemon(true);
+        loader.start();
     }
 
     // ------------------------------------------------------------------

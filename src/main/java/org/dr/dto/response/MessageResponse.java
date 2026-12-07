@@ -1,10 +1,10 @@
 package org.dr.dto.response;
 
 import lombok.Builder;
-
 import org.dr.model.enums.MessageType;
 
 import java.time.Instant;
+import java.util.Map;
 
 @Builder
 public record MessageResponse(
@@ -28,21 +28,33 @@ public record MessageResponse(
         boolean isEncrypted,
         String encryptionAlgorithm,
         Integer senderKeyVersion,
-        String encryptionIv
+        String encryptionIv,
+        Map<String, Object> metadata
 ) {
-    /** Backwards compatible constructor without sequence id or encryption fields. */
+    /** Backwards compatible constructor without sequence id, encryption, or metadata fields. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
-                editedAt, deletedAt, relatedCallId, null, false, null, null, null);
+                editedAt, deletedAt, relatedCallId, null, false, null, null, null, null);
     }
 
-    /** Backwards compatible constructor without encryption fields. */
+    /** Backwards compatible constructor without encryption or metadata fields. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId, Long sequenceId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
-                editedAt, deletedAt, relatedCallId, sequenceId, false, null, null, null);
+                editedAt, deletedAt, relatedCallId, sequenceId, false, null, null, null, null);
+    }
+
+    /** Backwards compatible constructor without metadata field. */
+    public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
+                           MessageType type, String content, boolean isRead, Instant createdAt,
+                           Instant editedAt, Instant deletedAt, String relatedCallId, Long sequenceId,
+                           boolean isEncrypted, String encryptionAlgorithm, Integer senderKeyVersion,
+                           String encryptionIv) {
+        this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
+                editedAt, deletedAt, relatedCallId, sequenceId, isEncrypted, encryptionAlgorithm,
+                senderKeyVersion, encryptionIv, null);
     }
 }

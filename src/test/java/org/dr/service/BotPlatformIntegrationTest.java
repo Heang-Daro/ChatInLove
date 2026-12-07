@@ -1,0 +1,400 @@
+package org.dr.service;
+
+import org.dr.controller.BotGatewayController;
+import org.dr.dto.bot.*;
+import org.dr.dto.request.CreatePrivateConversationRequest;
+import org.dr.dto.request.SendMessageRequest;
+import org.dr.dto.response.MessageResponse;
+import org.dr.exception.DuplicateResourceException;
+import org.dr.exception.UnauthorizedException;
+import org.dr.model.Bot;
+import org.dr.model.Message;
+import org.dr.model.User;
+import org.dr.model.enums.MessageType;
+import org.dr.model.enums.UserRole;
+import org.dr.repository.*;
+import org.dr.util.BotTokenAuthFilter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessagingException;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+@DataJpaTest(properties = {
+        "spring.flyway.enabled=false",
+        "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@Import(ConversationService.class)
+class BotPlatformIntegrationTest {
+
+    @Autowired private BotRepository botRepository;
+    @Autowired private UserRepository userRepository;
+    @Autowired private ConversationRepository conversationRepository;
+    @Autowired private ConversationMemberRepository conversationMemberRepository;
+    @Autowired private MessageRepository messageRepository;
+    @Autowired private ConversationService conversationService;
+    @Autowired private TestEntityManager entityManager;
+
+    private RecordingMessagingTemplate messagingTemplate;
+    private List<BotIncomingMessageEvent> publishedBotEvents;
+    private BotService botService;
+    private MessageService messageService;
+    private BotGatewayController botGatewayController;
+    private BotTokenAuthFilter botTokenAuthFilter;
+
+    private User owner;
+    private User otherUser;
+
+    @BeforeEach
+    void setUp() {
+        messagingTemplate = new RecordingMessagingTemplate();
+        publishedBotEvents = new ArrayList<>();
+        ApplicationEventPublisher capturingPublisher = event -> {
+            if (event instanceof BotIncomingMessageEvent botEvent) {
+                publishedBotEvents.add(botEvent);
+            }
+        };
+
+        PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+        botService = new BotService(
+                botRepository,
+                userRepository,
+                conversationRepository,
+                conversationMemberRepository,
+                messageRepository,
+                passwordEncoder
+        );
+
+        StorageUrlService storageUrlService = new StorageUrlService();
+        PresenceService presenceService = new PresenceService(messagingTemplate);
+        FcmService fcmService = new FcmService();
+
+        messageService = new MessageService(
+                messageRepository,
+                conversationRepository,
+                conversationService,
+                conversationMemberRepository,
+                userRepository,
+                messagingTemplate,
+                storageUrlService,
+                presenceService,
+                fcmService,
+                capturingPublisher
+        );
+
+        botGatewayController = new BotGatewayController(botRepository, botService, messageService);
+        botTokenAuthFilter = new BotTokenAuthFilter(botRepository);
+
+        owner = persistHumanUser("alice", "alice@chatinlove.test");
+        otherUser = persistHumanUser("bob", "bob@chatinlove.test");
+        entityManager.flush();
+    }
+
+    private User persistHumanUser(String username, String email) {
+        return entityManager.persist(User.builder()
+                .username(username)
+                .email(email)
+                .passwordHash("encoded")
+                .role(UserRole.USER)
+                .isBot(false)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+    }
+
+    @Test
+    @DisplayName("Creates a bot with _bot suffix, cil_bot_ token, and enforces uniqueness and ownership")
+    void createBotAndEnforceValidation() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Love Helper", "love_helper_bot", "Helps couples plan dates"));
+
+        assertThat(created.id()).isNotBlank();
+        assertThat(created.botUserId()).isNotBlank();
+        assertThat(created.username()).isEqualTo("love_helper_bot");
+        assertThat(created.name()).isEqualTo("Love Helper");
+        assertThat(created.ownerId()).isEqualTo(owner.getId());
+        assertThat(created.botToken()).startsWith("cil_bot_");
+        assertThat(created.isActive()).isTrue();
+        assertThat(created.createdAt()).isNotNull();
+
+        User botUser = userRepository.findById(created.botUserId()).orElseThrow();
+        assertThat(botUser.isBot()).isTrue();
+        assertThat(botUser.getOwnerId()).isEqualTo(owner.getId());
+
+        // Missing _bot suffix rejected
+        assertThatThrownBy(() -> botService.createBot(owner,
+                new CreateBotRequest("Bad Bot", "love_helper", null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("_bot");
+
+        // Duplicate username rejected
+        assertThatThrownBy(() -> botService.createBot(otherUser,
+                new CreateBotRequest("Duplicate", "LOVE_HELPER_BOT", null)))
+                .isInstanceOf(DuplicateResourceException.class);
+
+        assertThat(botService.getMyBots(owner)).hasSize(1);
+        assertThat(botService.getMyBots(otherUser)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Owner can regenerate token and update settings; non-owner is denied")
+    void regenerateTokenAndUpdateSettings() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Helper", "helper_bot", null));
+        String originalToken = created.botToken();
+
+        // Non-owner rejected
+        assertThatThrownBy(() -> botService.regenerateToken(created.id(), otherUser))
+                .isInstanceOf(UnauthorizedException.class);
+
+        // Owner regenerates token
+        BotTokenResponse rotated = botService.regenerateToken(created.id(), owner);
+        assertThat(rotated.botToken()).startsWith("cil_bot_");
+        assertThat(rotated.botToken()).isNotEqualTo(originalToken);
+        assertThat(botRepository.findByBotTokenWithUser(originalToken)).isEmpty();
+        assertThat(botRepository.findByBotTokenWithUser(rotated.botToken())).isPresent();
+
+        // Rejects insecure / localhost webhook URLs
+        assertThatThrownBy(() -> botService.updateBotSettings(created.id(), owner,
+                new UpdateBotSettingsRequest(null, null, "http://localhost:8080/hook", null, null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Valid HTTPS settings update persists JSON commands and auto-reply rules
+        BotResponse updated = botService.updateBotSettings(created.id(), owner,
+                new UpdateBotSettingsRequest(
+                        null,
+                        "Updated desc",
+                        "https://hooks.example-bot.test/updates",
+                        "my-secret-token",
+                        List.of(new BotCommandDto("/start", "Start conversation")),
+                        List.of(new BotAutoReplyRuleDto("/start", "Welcome to Love Helper!")),
+                        true
+                ));
+
+        assertThat(updated.webhookUrl()).isEqualTo("https://hooks.example-bot.test/updates");
+        assertThat(updated.hasWebhookSecret()).isTrue();
+        assertThat(updated.commands()).hasSize(1);
+        assertThat(updated.autoReplyRules()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Messaging a bot triggers auto-reply broadcast over STOMP and webhook POST with secret header")
+    void incomingMessageTriggersAutoReplyAndWebhookWithoutInfiniteLoop() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Auto Bot", "auto_reply_bot", null));
+
+        botService.updateBotSettings(created.id(), owner, new UpdateBotSettingsRequest(
+                null,
+                null,
+                "https://hooks.example-bot.test/webhook",
+                "secret-xyz",
+                List.of(new BotCommandDto("/start", "Greet user")),
+                List.of(new BotAutoReplyRuleDto("/start", "Hello! How can I help you today?")),
+                true
+        ));
+        entityManager.flush();
+
+        // Human sends /start to the bot (private chat auto-accepted for bots)
+        MessageResponse userMsg = messageService.sendPrivateMessage(
+                otherUser.getId(),
+                new CreatePrivateConversationRequest(created.botUserId()),
+                new SendMessageRequest("/start", MessageType.TEXT)
+        );
+
+        assertThat(publishedBotEvents).hasSize(1);
+        BotIncomingMessageEvent event = publishedBotEvents.get(0);
+        assertThat(event.botUserId()).isEqualTo(created.botUserId());
+        assertThat(event.senderId()).isEqualTo(otherUser.getId());
+        assertThat(event.text()).isEqualTo("/start");
+
+        // Configure RestClient backed by MockRestServiceServer to verify webhook POST
+        RestClient.Builder restClientBuilder = RestClient.builder();
+        MockRestServiceServer mockWebhookServer = MockRestServiceServer.bindTo(restClientBuilder).build();
+        mockWebhookServer.expect(requestTo("https://hooks.example-bot.test/webhook"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(BotDispatchService.WEBHOOK_SECRET_HEADER, "secret-xyz"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.updateId").value(userMsg.id()))
+                .andExpect(jsonPath("$.message.messageId").value(userMsg.id()))
+                .andExpect(jsonPath("$.message.chatId").value(otherUser.getId()))
+                .andExpect(jsonPath("$.message.sender.id").value(otherUser.getId()))
+                .andExpect(jsonPath("$.message.sender.name").value("bob"))
+                .andExpect(jsonPath("$.message.text").value("/start"))
+                .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
+
+        BotDispatchService dispatchService = new BotDispatchService(
+                botRepository, messageService, restClientBuilder.build());
+
+        publishedBotEvents.clear();
+        messagingTemplate.clear();
+
+        dispatchService.dispatchToBot(event);
+
+        // 1. Webhook verified
+        mockWebhookServer.verify();
+
+        // 2. Auto-reply saved and broadcast over STOMP to human user
+        assertThat(messagingTemplate.topicMessages).anySatisfy(sent -> {
+            assertThat(sent.destination()).isEqualTo("/topic/conversations/" + userMsg.conversationId());
+            MessageResponse reply = (MessageResponse) sent.payload();
+            assertThat(reply.senderId()).isEqualTo(created.botUserId());
+            assertThat(reply.content()).isEqualTo("Hello! How can I help you today?");
+        });
+        assertThat(messagingTemplate.userMessages).anySatisfy(sent -> {
+            assertThat(sent.user()).isEqualTo(otherUser.getId());
+            assertThat(sent.destination()).isEqualTo("/queue/messages");
+        });
+
+        // 3. Infinite loop guard: bot's reply must NEVER publish another BotIncomingMessageEvent
+        assertThat(publishedBotEvents).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Public Bot Gateway authenticates X-Bot-Token, returns /getMe, and broadcasts /sendMessage with buttons")
+    void publicBotGatewayAuthAndSendMessageWithButtons() throws Exception {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Shop Bot", "shop_helper_bot", "Store assistant"));
+        botService.updateBotSettings(created.id(), owner, new UpdateBotSettingsRequest(
+                null, null, null, null,
+                List.of(new BotCommandDto("/menu", "Show products")),
+                null, true
+        ));
+        entityManager.flush();
+
+        // 1. Filter rejects missing token with 401
+        MockHttpServletRequest missingReq = new MockHttpServletRequest("GET", "/api/bot-api/getMe");
+        MockHttpServletResponse missingRes = new MockHttpServletResponse();
+        botTokenAuthFilter.doFilter(missingReq, missingRes, new MockFilterChain());
+        assertThat(missingRes.getStatus()).isEqualTo(401);
+
+        // 2. Filter rejects invalid token with 401
+        MockHttpServletRequest badReq = new MockHttpServletRequest("GET", "/api/bot-api/getMe");
+        badReq.addHeader(BotTokenAuthFilter.BOT_TOKEN_HEADER, "cil_bot_invalid");
+        MockHttpServletResponse badRes = new MockHttpServletResponse();
+        botTokenAuthFilter.doFilter(badReq, badRes, new MockFilterChain());
+        assertThat(badRes.getStatus()).isEqualTo(401);
+
+        // 3. Filter authenticates valid token and attaches Bot
+        MockHttpServletRequest validReq = new MockHttpServletRequest("POST", "/api/bot-api/sendMessage");
+        validReq.addHeader(BotTokenAuthFilter.BOT_TOKEN_HEADER, created.botToken());
+        MockHttpServletResponse validRes = new MockHttpServletResponse();
+        botTokenAuthFilter.doFilter(validReq, validRes, new MockFilterChain());
+        assertThat(validRes.getStatus()).isEqualTo(200);
+        assertThat(validReq.getAttribute(BotTokenAuthFilter.AUTHENTICATED_BOT_ATTR)).isInstanceOf(Bot.class);
+
+        // 4. GET /api/bot-api/getMe returns profile & commands
+        ResponseEntity<BotProfileResponse> meRes = botGatewayController.getMe(validReq, created.botToken());
+        assertThat(meRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(meRes.getBody()).isNotNull();
+        assertThat(meRes.getBody().username()).isEqualTo("shop_helper_bot");
+        assertThat(meRes.getBody().isBot()).isTrue();
+        assertThat(meRes.getBody().commands()).hasSize(1);
+
+        // 5. POST /api/bot-api/sendMessage persists inline buttons metadata & broadcasts over STOMP
+        messagingTemplate.clear();
+        List<List<InlineKeyboardButtonDto>> buttons = List.of(
+                List.of(new InlineKeyboardButtonDto("Option 1", "opt_1"))
+        );
+        ResponseEntity<MessageResponse> sendRes = botGatewayController.sendMessage(
+                validReq,
+                created.botToken(),
+                new BotSendMessageRequest(otherUser.getId(), "Hello from bot!", buttons)
+        );
+
+        assertThat(sendRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        MessageResponse msg = sendRes.getBody();
+        assertThat(msg).isNotNull();
+        assertThat(msg.senderId()).isEqualTo(created.botUserId());
+        assertThat(msg.content()).isEqualTo("Hello from bot!");
+        assertThat(msg.metadata()).containsKey("buttons");
+
+        // Reload from DB to verify JSON metadata persistence
+        entityManager.flush();
+        entityManager.clear();
+        Message persisted = messageRepository.findById(msg.id()).orElseThrow();
+        assertThat(persisted.getMetadata()).isNotNull().containsKey("buttons");
+
+        // Verify real-time STOMP broadcast to target user
+        assertThat(messagingTemplate.userMessages).anySatisfy(sent -> {
+            assertThat(sent.user()).isEqualTo(otherUser.getId());
+            assertThat(sent.destination()).isEqualTo("/queue/private");
+            assertThat(((MessageResponse) sent.payload()).content()).isEqualTo("Hello from bot!");
+        });
+        assertThat(messagingTemplate.userMessages).anySatisfy(sent -> {
+            assertThat(sent.user()).isEqualTo(otherUser.getId());
+            assertThat(sent.destination()).isEqualTo("/queue/messages");
+        });
+
+        // 6. Disabled bot is rejected with 403 by BotTokenAuthFilter
+        botService.updateBotSettings(created.id(), owner,
+                new UpdateBotSettingsRequest(null, null, null, null, null, null, false));
+        entityManager.flush();
+        MockHttpServletRequest disabledReq = new MockHttpServletRequest("GET", "/api/bot-api/getMe");
+        disabledReq.addHeader(BotTokenAuthFilter.BOT_TOKEN_HEADER, created.botToken());
+        MockHttpServletResponse disabledRes = new MockHttpServletResponse();
+        botTokenAuthFilter.doFilter(disabledReq, disabledRes, new MockFilterChain());
+        assertThat(disabledRes.getStatus()).isEqualTo(403);
+
+        // 7. Owner can delete bot cleanly even after messages exist
+        botService.deleteBot(created.id(), owner);
+        entityManager.flush();
+        assertThat(botRepository.findById(created.id())).isEmpty();
+        assertThat(userRepository.findById(created.botUserId())).isEmpty();
+    }
+
+    // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──
+
+    private static class RecordingMessagingTemplate extends SimpMessagingTemplate {
+        record TopicMsg(String destination, Object payload) {}
+        record UserMsg(String user, String destination, Object payload) {}
+
+        final List<TopicMsg> topicMessages = new ArrayList<>();
+        final List<UserMsg> userMessages = new ArrayList<>();
+
+        RecordingMessagingTemplate() {
+            super((MessageChannel) (message, timeout) -> true);
+        }
+
+        void clear() {
+            topicMessages.clear();
+            userMessages.clear();
+        }
+
+        @Override
+        public void convertAndSend(String destination, Object payload) throws MessagingException {
+            topicMessages.add(new TopicMsg(destination, payload));
+        }
+
+        @Override
+        public void convertAndSendToUser(String user, String destination, Object payload) throws MessagingException {
+            userMessages.add(new UserMsg(user, destination, payload));
+        }
+    }
+}

@@ -2,6 +2,8 @@ package org.dr.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.bot.BotIncomingMessageEvent;
+import org.dr.dto.bot.InlineKeyboardButtonDto;
 import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.response.ConversationResponse;
@@ -19,6 +21,7 @@ import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.MessageRepository;
 import org.dr.repository.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -26,7 +29,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -41,6 +46,7 @@ public class MessageService {
     private final StorageUrlService storageUrlService;
     private final PresenceService presenceService;
     private final FcmService fcmService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public MessageResponse sendMessage(String conversationId, String senderId, SendMessageRequest request) {
@@ -69,6 +75,7 @@ public class MessageService {
         MessageType msgType = request.messageType() != null ? request.messageType() : MessageType.TEXT;
         boolean encrypted = Boolean.TRUE.equals(request.isEncrypted());
         String storedContent = encrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content());
+        Map<String, Object> metadata = buildMessageMetadata(request);
         Message message = Message.builder()
                 .conversation(conversation)
                 .sender(sender)
@@ -78,6 +85,7 @@ public class MessageService {
                 .encryptionAlgorithm(encrypted ? request.encryptionAlgorithm() : null)
                 .senderKeyVersion(encrypted ? request.senderKeyVersion() : null)
                 .encryptionIv(encrypted ? request.encryptionIv() : null)
+                .metadata(metadata)
                 .build();
         message = messageRepository.save(message);
         MessageResponse response = toResponse(message);
@@ -90,12 +98,19 @@ public class MessageService {
         for (var member : members) {
             if (member.getLeftAt() == null && member.getUser() != null) {
                 String memberId = member.getUser().getId();
-                try {
-                    messagingTemplate.convertAndSendToUser(memberId, "/queue/private", response);
-                } catch (Exception e) {
-                    log.warn("Could not notify user {}: {}", memberId, e.getMessage());
+                if (!member.getUser().isBot()) {
+                    try {
+                        messagingTemplate.convertAndSendToUser(memberId, "/queue/private", response);
+                        if (sender.isBot()) {
+                            messagingTemplate.convertAndSendToUser(memberId, "/queue/conversations", response);
+                            messagingTemplate.convertAndSendToUser(memberId, "/queue/messages", response);
+                        }
+                    } catch (Exception e) {
+                        log.warn("Could not notify user {}: {}", memberId, e.getMessage());
+                    }
                 }
                 if (!memberId.equals(senderId)
+                        && !member.getUser().isBot()
                         && !presenceService.isOnline(memberId)
                         && msgType != MessageType.CALL
                         && msgType != MessageType.SYSTEM
@@ -137,6 +152,30 @@ public class MessageService {
         // Targeted update instead of re-writing the whole conversation
         // aggregate (the collections would be re-checked on every flush).
         conversationRepository.updateLastMessageAt(conversationId, Instant.now());
+
+        // Trigger asynchronous Bot Platform dispatch (strictly skip when sender is a bot to prevent infinite loops)
+        if (!sender.isBot() && !encrypted && msgType != MessageType.CALL && msgType != MessageType.SYSTEM) {
+            String callbackData = extractCallbackData(request, metadata);
+            for (var member : members) {
+                if (member.getLeftAt() == null
+                        && member.getUser() != null
+                        && member.getUser().isBot()
+                        && !member.getUser().getId().equals(senderId)) {
+                    eventPublisher.publishEvent(BotIncomingMessageEvent.builder()
+                            .messageId(message.getId())
+                            .conversationId(conversationId)
+                            .conversationType(conversation.getType())
+                            .botUserId(member.getUser().getId())
+                            .senderId(senderId)
+                            .senderName(sender.getUsername())
+                            .text(storedContent)
+                            .callbackData(callbackData)
+                            .sentAt(message.getCreatedAt())
+                            .build());
+                }
+            }
+        }
+
         return response;
     }
 
@@ -229,7 +268,87 @@ public class MessageService {
                 .encryptionAlgorithm(message.getEncryptionAlgorithm())
                 .senderKeyVersion(message.getSenderKeyVersion())
                 .encryptionIv(message.getEncryptionIv())
+                .metadata(message.getMetadata())
                 .build();
+    }
+
+    /**
+     * Sends a message from a Bot user to either a target user ID (creating/reusing an
+     * auto-accepted private conversation) or an existing conversation ID that the bot belongs to.
+     */
+    @Transactional
+    public MessageResponse sendBotMessage(String botUserId,
+                                          String chatId,
+                                          String text,
+                                          List<List<InlineKeyboardButtonDto>> buttons) {
+        if (chatId == null || chatId.isBlank()) {
+            throw new IllegalArgumentException("chatId is required");
+        }
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("text is required");
+        }
+        User botUser = userRepository.findById(botUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot user not found"));
+        if (!botUser.isBot()) {
+            throw new UnauthorizedException("Sender is not a bot account");
+        }
+
+        String trimmedChatId = chatId.trim();
+        String targetConversationId;
+        if (userRepository.existsById(trimmedChatId)) {
+            if (botUserId.equals(trimmedChatId)) {
+                throw new IllegalArgumentException("Bot cannot message itself");
+            }
+            ConversationResponse conv = conversationService.getOrCreatePrivateConversation(
+                    botUserId, new CreatePrivateConversationRequest(trimmedChatId));
+            targetConversationId = conv.id();
+        } else if (conversationRepository.existsById(trimmedChatId)) {
+            targetConversationId = trimmedChatId;
+        } else {
+            throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
+        }
+
+        Map<String, Object> metadata = null;
+        if (buttons != null && !buttons.isEmpty()) {
+            metadata = new LinkedHashMap<>();
+            metadata.put("buttons", buttons);
+        }
+
+        SendMessageRequest req = new SendMessageRequest(
+                text,
+                MessageType.TEXT,
+                false,
+                null,
+                null,
+                null,
+                metadata,
+                null
+        );
+        return sendMessage(targetConversationId, botUserId, req);
+    }
+
+    private Map<String, Object> buildMessageMetadata(SendMessageRequest request) {
+        Map<String, Object> metadata = null;
+        if (request.metadata() != null && !request.metadata().isEmpty()) {
+            metadata = new LinkedHashMap<>(request.metadata());
+        }
+        if (request.callbackData() != null && !request.callbackData().isBlank()) {
+            if (metadata == null) {
+                metadata = new LinkedHashMap<>();
+            }
+            metadata.putIfAbsent("callbackData", request.callbackData().trim());
+        }
+        return metadata;
+    }
+
+    private String extractCallbackData(SendMessageRequest request, Map<String, Object> metadata) {
+        if (request.callbackData() != null && !request.callbackData().isBlank()) {
+            return request.callbackData().trim();
+        }
+        if (metadata != null && metadata.get("callbackData") instanceof String cb && !cb.isBlank()) {
+            return cb.trim();
+        }
+        return null;
     }
 
     @Transactional

@@ -1,0 +1,28 @@
+package org.dr.repository;
+
+import org.dr.model.Bot;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface BotRepository extends JpaRepository<Bot, String> {
+
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botToken = :token")
+    Optional<Bot> findByBotTokenWithUser(@Param("token") String token);
+
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botUser.id = :botUserId")
+    Optional<Bot> findByBotUserIdWithUser(@Param("botUserId") String botUserId);
+
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.id = :botId")
+    Optional<Bot> findByIdWithUser(@Param("botId") String botId);
+
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botUser.ownerId = :ownerId ORDER BY b.createdAt DESC")
+    List<Bot> findByOwnerIdOrderByCreatedAtDesc(@Param("ownerId") String ownerId);
+
+    boolean existsByBotToken(String botToken);
+}

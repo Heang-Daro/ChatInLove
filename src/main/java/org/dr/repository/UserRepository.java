@@ -17,8 +17,12 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, String> {
     Optional<User> findByEmail(String email);
     Optional<User> findByAuthProviderAndProviderId(String authProvider, String providerId);
+    Optional<User> findByShareToken(String shareToken);
+    Optional<User> findFirstByUsernameIgnoreCase(String username);
+    boolean existsByShareToken(String shareToken);
     boolean existsByEmail(String email);
     boolean existsByEmailAndIdNot(String email, String id);
+    boolean existsByUsernameIgnoreCase(String username);
     List<User> findByUsernameContainingIgnoreCase(String username);
     List<User> findByEmailEndingWithIgnoreCase(String suffix);
     long countByRole(UserRole role);

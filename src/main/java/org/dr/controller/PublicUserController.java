@@ -37,7 +37,7 @@ public class PublicUserController {
         List<User> users = repository.findByUsernameContainingIgnoreCase(searchTerm.trim());
         return ResponseEntity.ok(users.stream()
                 .map(u -> new UserResponse(u.getId(), u.getEmail(), u.getUsername(),
-                        u.getProfileImageUrl(), u.getForegroundImageUrl()))
+                        u.getProfileImageUrl(), u.getForegroundImageUrl(), u.isBot()))
                 .collect(Collectors.toList()));
     }
 

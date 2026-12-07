@@ -13,12 +13,14 @@ import org.dr.dto.request.UpdateProfileRequest;
 import org.dr.dto.request.UpdateUsernameRequest;
 import org.dr.dto.response.AuthResponse;
 import org.dr.dto.response.DeviceSessionResponse;
+import org.dr.dto.response.SharedProfileResponse;
 import org.dr.dto.response.UserResponse;
 import org.dr.model.User;
 import org.dr.service.AuthenticationService;
 import org.dr.service.DeviceSessionService;
 import org.dr.service.JwtService;
 import org.dr.service.ProfileMediaService;
+import org.dr.service.SharedProfileService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -37,6 +39,7 @@ public class AuthController {
     private final DeviceSessionService deviceSessionService;
     private final JwtService jwtService;
     private final ProfileMediaService profileMediaService;
+    private final SharedProfileService sharedProfileService;
 
     @org.springframework.beans.factory.annotation.Value("${app.oauth2.google.client-id:}")
     private String googleClientIds;
@@ -80,6 +83,11 @@ public class AuthController {
     public ResponseEntity<UserResponse> updateProfile(@AuthenticationPrincipal User user,
             @Valid @RequestBody UpdateProfileRequest request) {
         return ResponseEntity.ok(authService.updateProfile(user.getId(), request));
+    }
+
+    @PostMapping("/profile/share-token/regenerate")
+    public ResponseEntity<SharedProfileResponse> regenerateShareToken(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(sharedProfileService.regenerateShareToken(user.getId()));
     }
 
     /** Upload or replace the authenticated user's optional profile avatar. Multipart field: file. */
@@ -167,8 +175,12 @@ public class AuthController {
     }
 
     private UserResponse toUserResponse(User user) {
+        String effectiveShareToken = (user.getShareToken() != null && !user.getShareToken().isBlank())
+                ? user.getShareToken()
+                : user.getUsername();
         return new UserResponse(user.getId(), user.getEmail(), user.getUsername(),
-                user.getProfileImageUrl(), user.getForegroundImageUrl());
+                user.getProfileImageUrl(), user.getForegroundImageUrl(),
+                user.isBot(), effectiveShareToken, user.getDisplayName(), user.getBio());
     }
 
     private String extractSessionId(HttpServletRequest request) {

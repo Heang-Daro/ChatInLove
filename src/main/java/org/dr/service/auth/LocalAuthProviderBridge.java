@@ -68,7 +68,7 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
         }
 
         User user = userRepository.findByEmail(normalizedEmail).orElse(null);
-        if (user == null || !passwordEncoder.matches(command.password(), user.getPasswordHash())) {
+        if (user == null || user.isBot() || !passwordEncoder.matches(command.password(), user.getPasswordHash())) {
             socSecurityService.recordFailedLogin(normalizedEmail, ip, ua);
             throw new InvalidCredentialsException("Invalid email or password");
         }

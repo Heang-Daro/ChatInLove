@@ -8,8 +8,11 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 import org.dr.model.enums.MessageType;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.Map;
 
 @Entity
 @Table(name = "messages")
@@ -58,6 +61,10 @@ public class Message {
 
     @Column(name = "encryption_iv", length = 255)
     private String encryptionIv;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "metadata")
+    private Map<String, Object> metadata;
     
 
     @Column(nullable = false, updatable = false)

@@ -3,6 +3,7 @@ package org.dr.repository;
 import org.dr.model.ConversationMember;
 import org.dr.model.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -37,4 +38,15 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
     @Query("SELECT cm FROM ConversationMember cm JOIN FETCH cm.user WHERE cm.conversation.id = :conversationId AND cm.leftAt IS NULL")
     List<ConversationMember> findActiveMembersWithUserOfConversation(
             @Param("conversationId") String conversationId);
+
+    @Query("SELECT cm FROM ConversationMember cm JOIN FETCH cm.conversation WHERE cm.user.id = :userId")
+    List<ConversationMember> findByUserIdWithConversation(@Param("userId") String userId);
+
+    @Modifying
+    @Query("DELETE FROM ConversationMember cm WHERE cm.conversation.id = :conversationId")
+    void deleteByConversationId(@Param("conversationId") String conversationId);
+
+    @Modifying
+    @Query("DELETE FROM ConversationMember cm WHERE cm.user.id = :userId")
+    void deleteByUserId(@Param("userId") String userId);
 }

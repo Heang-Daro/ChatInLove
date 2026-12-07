@@ -40,7 +40,10 @@ public class JwtFilter extends OncePerRequestFilter {
         // browsers, and /chat is a public endpoint anyway. Authentication for
         // STOMP happens in JwtChannelInterceptor on the CONNECT frame, so
         // running the JWT check here only produces misleading warnings.
-        if (request.getRequestURI() != null && request.getRequestURI().startsWith(WS_HANDSHAKE_PATH)) {
+        if (request.getRequestURI() != null
+                && (request.getRequestURI().startsWith(WS_HANDSHAKE_PATH)
+                || request.getRequestURI().startsWith(BotTokenAuthFilter.BOT_API_PREFIX)
+                || request.getRequestURI().startsWith("/api/public/profiles/shared/"))) {
             filterChain.doFilter(request, response);
             return;
         }

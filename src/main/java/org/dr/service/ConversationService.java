@@ -136,9 +136,15 @@ public class ConversationService {
         String maxId = currentUser.getId().compareTo(recipientUser.getId()) < 0 ? recipientUser.getId() : currentUser.getId();
         String privateKey = minId + "_" + maxId;
 
+        boolean involvesBot = currentUser.isBot() || recipientUser.isBot();
+
         var existing = conversationRepository.findByPrivateKey(privateKey);
         if (existing.isPresent()) {
             Conversation conversation = existing.get();
+            if (involvesBot && conversation.getStatus() != ConversationStatus.ACCEPTED) {
+                conversation.setStatus(ConversationStatus.ACCEPTED);
+                return toResponses(List.of(conversationRepository.save(conversation)), false).get(0);
+            }
             if (conversation.getStatus() == ConversationStatus.REJECTED) {
                 conversation.setStatus(ConversationStatus.PENDING);
                 conversation.setRequesterId(userId);
@@ -151,7 +157,7 @@ public class ConversationService {
                 .type(ConversationType.PRIVATE)
                 .privateKey(privateKey)
                 .requesterId(userId)
-                .status(ConversationStatus.PENDING)
+                .status(involvesBot ? ConversationStatus.ACCEPTED : ConversationStatus.PENDING)
                 .build();
         conversation = conversationRepository.save(conversation);
         addMember(conversation, currentUser, ConversationMemberRole.MEMBER);
@@ -425,6 +431,7 @@ public class ConversationService {
                 .joinedAt(member.getJoinedAt())
                 .leftAt(member.getLeftAt())
                 .profileImageUrl(member.getUser().getProfileImageUrl())
+                .isBot(member.getUser().isBot())
                 .permissions(MemberPermissionsResponse.builder()
                         .canSendMessages(member.isCanSendMessages())
                         .canSendMedia(member.isCanSendMedia())
@@ -455,6 +462,7 @@ public class ConversationService {
                 .encryptionAlgorithm(message.getEncryptionAlgorithm())
                 .senderKeyVersion(message.getSenderKeyVersion())
                 .encryptionIv(message.getEncryptionIv())
+                .metadata(message.getMetadata())
                 .build();
     }
 }

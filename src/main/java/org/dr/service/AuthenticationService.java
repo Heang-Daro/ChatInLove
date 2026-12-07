@@ -161,6 +161,12 @@ public class AuthenticationService {
         }
         user.setEmail(normalizedEmail);
         user.setUsername(request.username().trim());
+        if (request.displayName() != null) {
+            user.setDisplayName(request.displayName().isBlank() ? null : request.displayName().trim());
+        }
+        if (request.bio() != null) {
+            user.setBio(request.bio().isBlank() ? null : request.bio().trim());
+        }
         return toUserResponse(userRepository.save(user));
     }
 
@@ -171,8 +177,12 @@ public class AuthenticationService {
     }
 
     private UserResponse toUserResponse(User user) {
+        String effectiveShareToken = (user.getShareToken() != null && !user.getShareToken().isBlank())
+                ? user.getShareToken()
+                : user.getUsername();
         return new UserResponse(user.getId(), user.getEmail(), user.getUsername(),
-                user.getProfileImageUrl(), user.getForegroundImageUrl());
+                user.getProfileImageUrl(), user.getForegroundImageUrl(),
+                user.isBot(), effectiveShareToken, user.getDisplayName(), user.getBio());
     }
 
     // -------------------------------------------------------------------------

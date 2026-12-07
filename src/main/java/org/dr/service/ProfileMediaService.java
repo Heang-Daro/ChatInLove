@@ -48,8 +48,12 @@ public class ProfileMediaService {
             // Re-fetch to return the updated state without touching the full entity graph
             User saved = userRepository.findById(userId)
                     .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+            String effectiveShareToken = (saved.getShareToken() != null && !saved.getShareToken().isBlank())
+                    ? saved.getShareToken()
+                    : saved.getUsername();
             return new UserResponse(saved.getId(), saved.getEmail(), saved.getUsername(),
-                    saved.getProfileImageUrl(), saved.getForegroundImageUrl());
+                    saved.getProfileImageUrl(), saved.getForegroundImageUrl(),
+                    saved.isBot(), effectiveShareToken, saved.getDisplayName(), saved.getBio());
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not upload image", e);
         }

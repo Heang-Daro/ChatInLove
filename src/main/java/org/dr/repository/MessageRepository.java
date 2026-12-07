@@ -80,4 +80,12 @@ public interface MessageRepository extends JpaRepository<Message, String> {
     @Transactional
     @Query("UPDATE Message m SET m.isRead = true WHERE m.conversation.id = :conversationId")
     void markAllAsRead(@Param("conversationId") String conversationId);
+
+    @Modifying
+    @Query("DELETE FROM Message m WHERE m.conversation.id = :conversationId")
+    void deleteByConversationId(@Param("conversationId") String conversationId);
+
+    @Modifying
+    @Query("DELETE FROM Message m WHERE m.sender.id = :senderId")
+    void deleteBySenderId(@Param("senderId") String senderId);
 }

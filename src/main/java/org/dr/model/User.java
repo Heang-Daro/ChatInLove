@@ -10,7 +10,9 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 
@@ -22,6 +24,7 @@ import java.util.List;
 @Builder
 public class User implements UserDetails {
     private static final long serialVersionUID = 1L;
+    private static final SecureRandom SHARE_TOKEN_RANDOM = new SecureRandom();
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -63,6 +66,23 @@ public class User implements UserDetails {
     @Column(name = "provider_id", length = 255)
     private String providerId;
 
+    @Builder.Default
+    @Column(name = "is_bot", nullable = false)
+    private boolean isBot = false;
+
+    @Column(name = "owner_id", length = 255)
+    private String ownerId;
+
+    /** Unique URL-safe token used for public profile deep-linking (/u/{shareToken}). */
+    @Column(name = "share_token", unique = true, length = 128)
+    private String shareToken;
+
+    @Column(name = "display_name", length = 120)
+    private String displayName;
+
+    @Column(name = "bio", length = 500)
+    private String bio;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -77,6 +97,15 @@ public class User implements UserDetails {
         createdAt = Instant.now();
         updatedAt = Instant.now();
         if (role == null) role = UserRole.USER;
+        if (shareToken == null || shareToken.isBlank()) {
+            shareToken = generateShareToken();
+        }
+    }
+
+    public static String generateShareToken() {
+        byte[] bytes = new byte[12];
+        SHARE_TOKEN_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @PreUpdate

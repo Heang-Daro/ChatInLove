@@ -1,0 +1,82 @@
+package org.dr.model;
+
+import jakarta.persistence.*;
+import lombok.*;
+import org.dr.dto.bot.BotAutoReplyRuleDto;
+import org.dr.dto.bot.BotCommandDto;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Table(name = "bots")
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Bot {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private String id;
+
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "bot_user_id", nullable = false, unique = true)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private User botUser;
+
+    @Column(nullable = false, length = 120)
+    private String name;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "bot_token", nullable = false, unique = true, length = 255)
+    private String botToken;
+
+    @Column(name = "webhook_url", columnDefinition = "TEXT")
+    private String webhookUrl;
+
+    @Column(name = "webhook_secret", length = 255)
+    private String webhookSecret;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "commands", nullable = false)
+    @Builder.Default
+    private List<BotCommandDto> commands = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "auto_reply_rules", nullable = false)
+    @Builder.Default
+    private List<BotAutoReplyRuleDto> autoReplyRules = new ArrayList<>();
+
+    @Column(name = "is_active", nullable = false)
+    @Builder.Default
+    private boolean isActive = true;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        Instant now = Instant.now();
+        createdAt = now;
+        updatedAt = now;
+        if (commands == null) commands = new ArrayList<>();
+        if (autoReplyRules == null) autoReplyRules = new ArrayList<>();
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = Instant.now();
+        if (commands == null) commands = new ArrayList<>();
+        if (autoReplyRules == null) autoReplyRules = new ArrayList<>();
+    }
+}

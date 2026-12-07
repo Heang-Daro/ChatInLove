@@ -1,0 +1,300 @@
+package org.dr.service;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.bot.*;
+import org.dr.exception.DuplicateResourceException;
+import org.dr.exception.ResourceNotFoundException;
+import org.dr.exception.UnauthorizedException;
+import org.dr.model.Bot;
+import org.dr.model.Conversation;
+import org.dr.model.ConversationMember;
+import org.dr.model.User;
+import org.dr.model.enums.ConversationType;
+import org.dr.model.enums.UserRole;
+import org.dr.repository.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.net.URI;
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/**
+ * Manages the lifecycle of user-created automated bots (CRUD, token issuance/rotation, settings).
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class BotService {
+
+    public static final String BOT_TOKEN_PREFIX = "cil_bot_";
+    private static final Pattern BOT_USERNAME_PATTERN = Pattern.compile("^[a-z0-9_]{5,50}$");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final Set<String> BLOCKED_WEBHOOK_HOSTS = Set.of(
+            "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]", "169.254.169.254"
+    );
+
+    private final BotRepository botRepository;
+    private final UserRepository userRepository;
+    private final ConversationRepository conversationRepository;
+    private final ConversationMemberRepository conversationMemberRepository;
+    private final MessageRepository messageRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    @Value("${app.bots.allow-insecure-webhooks:false}")
+    private boolean allowInsecureWebhooks;
+
+    @Transactional
+    public BotResponse createBot(User owner, CreateBotRequest request) {
+        if (owner == null) {
+            throw new UnauthorizedException("Authentication required");
+        }
+        if (owner.isBot()) {
+            throw new UnauthorizedException("Bots cannot create other bots");
+        }
+
+        String normalizedUsername = normalizeAndValidateBotUsername(request.username());
+        if (userRepository.existsByUsernameIgnoreCase(normalizedUsername)) {
+            throw new DuplicateResourceException("Bot username is already taken: " + normalizedUsername);
+        }
+
+        String syntheticEmail = normalizedUsername + "@bot.chatinlove.local";
+        if (userRepository.existsByEmail(syntheticEmail)) {
+            throw new DuplicateResourceException("Bot username is already taken: " + normalizedUsername);
+        }
+
+        User botUser = User.builder()
+                .username(normalizedUsername)
+                .email(syntheticEmail)
+                .passwordHash(passwordEncoder.encode(generateSecureRandomString(32)))
+                .role(UserRole.USER)
+                .authProvider("BOT")
+                .isBot(true)
+                .ownerId(owner.getId())
+                .build();
+        botUser = userRepository.save(botUser);
+
+        Bot bot = Bot.builder()
+                .botUser(botUser)
+                .name(request.name().trim())
+                .description(request.description() != null ? request.description().trim() : null)
+                .botToken(generateUniqueBotToken())
+                .commands(new ArrayList<>())
+                .autoReplyRules(new ArrayList<>())
+                .isActive(true)
+                .build();
+        bot = botRepository.save(bot);
+
+        log.info("[BotPlatform] User {} created bot {} (@{})", owner.getId(), bot.getId(), botUser.getUsername());
+        return toBotResponse(bot);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BotResponse> getMyBots(User owner) {
+        if (owner == null) {
+            throw new UnauthorizedException("Authentication required");
+        }
+        return botRepository.findByOwnerIdOrderByCreatedAtDesc(owner.getId())
+                .stream()
+                .map(this::toBotResponse)
+                .toList();
+    }
+
+    @Transactional
+    public BotResponse updateBotSettings(String botId, User owner, UpdateBotSettingsRequest request) {
+        Bot bot = requireOwnedBot(botId, owner);
+
+        if (request.name() != null && !request.name().isBlank()) {
+            bot.setName(request.name().trim());
+        }
+        if (request.description() != null) {
+            bot.setDescription(request.description().isBlank() ? null : request.description().trim());
+        }
+        if (request.webhookUrl() != null) {
+            if (request.webhookUrl().isBlank()) {
+                bot.setWebhookUrl(null);
+            } else {
+                String trimmedUrl = request.webhookUrl().trim();
+                validateWebhookUrl(trimmedUrl);
+                bot.setWebhookUrl(trimmedUrl);
+            }
+        }
+        if (request.webhookSecret() != null) {
+            bot.setWebhookSecret(request.webhookSecret().isBlank() ? null : request.webhookSecret().trim());
+        }
+        if (request.commands() != null) {
+            List<BotCommandDto> normalized = request.commands().stream()
+                    .map(c -> new BotCommandDto(
+                            c.command().trim().startsWith("/") ? c.command().trim() : "/" + c.command().trim(),
+                            c.description().trim()))
+                    .toList();
+            bot.setCommands(new ArrayList<>(normalized));
+        }
+        if (request.autoReplyRules() != null) {
+            List<BotAutoReplyRuleDto> normalized = request.autoReplyRules().stream()
+                    .map(r -> new BotAutoReplyRuleDto(r.trigger().trim(), r.response()))
+                    .toList();
+            bot.setAutoReplyRules(new ArrayList<>(normalized));
+        }
+        if (request.isActive() != null) {
+            bot.setActive(request.isActive());
+        }
+
+        bot = botRepository.save(bot);
+        log.info("[BotPlatform] Updated settings for bot {} (active={}, hasWebhook={})",
+                bot.getId(), bot.isActive(), bot.getWebhookUrl() != null);
+        return toBotResponse(bot);
+    }
+
+    @Transactional
+    public BotTokenResponse regenerateToken(String botId, User owner) {
+        Bot bot = requireOwnedBot(botId, owner);
+        bot.setBotToken(generateUniqueBotToken());
+        bot = botRepository.saveAndFlush(bot);
+        log.info("[BotPlatform] Regenerated token for bot {} by owner {}", bot.getId(), owner.getId());
+        return BotTokenResponse.builder()
+                .botId(bot.getId())
+                .botToken(bot.getBotToken())
+                .updatedAt(bot.getUpdatedAt())
+                .build();
+    }
+
+    @Transactional
+    public void deleteBot(String botId, User owner) {
+        Bot bot = requireOwnedBot(botId, owner);
+        User botUser = bot.getBotUser();
+        String botUserId = botUser.getId();
+
+        // 1. Delete Bot row first
+        botRepository.delete(bot);
+        botRepository.flush();
+
+        // 2. Clean up conversations, messages, and memberships so FK constraints never block deletion
+        List<ConversationMember> memberships = conversationMemberRepository.findByUserIdWithConversation(botUserId);
+        Set<String> privateConversationIds = new HashSet<>();
+        for (ConversationMember cm : memberships) {
+            Conversation conv = cm.getConversation();
+            if (conv != null && conv.getType() == ConversationType.PRIVATE) {
+                privateConversationIds.add(conv.getId());
+            }
+        }
+
+        for (String privateConvId : privateConversationIds) {
+            messageRepository.deleteByConversationId(privateConvId);
+            conversationMemberRepository.deleteByConversationId(privateConvId);
+            conversationRepository.deleteById(privateConvId);
+        }
+
+        messageRepository.deleteBySenderId(botUserId);
+        conversationMemberRepository.deleteByUserId(botUserId);
+        userRepository.delete(botUser);
+
+        log.info("[BotPlatform] Deleted bot {} and bot user {} by owner {}", botId, botUserId, owner.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public BotProfileResponse toBotProfile(Bot bot) {
+        return BotProfileResponse.builder()
+                .id(bot.getId())
+                .botUserId(bot.getBotUser().getId())
+                .name(bot.getName())
+                .username(bot.getBotUser().getUsername())
+                .description(bot.getDescription())
+                .isBot(true)
+                .isActive(bot.isActive())
+                .commands(bot.getCommands() != null ? List.copyOf(bot.getCommands()) : List.of())
+                .createdAt(bot.getCreatedAt())
+                .build();
+    }
+
+    private Bot requireOwnedBot(String botId, User owner) {
+        if (owner == null) {
+            throw new UnauthorizedException("Authentication required");
+        }
+        Bot bot = botRepository.findByIdWithUser(botId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot not found: " + botId));
+        if (bot.getBotUser() == null || !owner.getId().equals(bot.getBotUser().getOwnerId())) {
+            throw new UnauthorizedException("Only the bot owner can manage this bot");
+        }
+        return bot;
+    }
+
+    String normalizeAndValidateBotUsername(String rawUsername) {
+        if (rawUsername == null || rawUsername.isBlank()) {
+            throw new IllegalArgumentException("Bot username is required");
+        }
+        String normalized = rawUsername.trim().toLowerCase(Locale.ROOT);
+        if (!normalized.endsWith("_bot")) {
+            throw new IllegalArgumentException("Bot username must end with '_bot' (e.g. love_helper_bot)");
+        }
+        if (!BOT_USERNAME_PATTERN.matcher(normalized).matches()) {
+            throw new IllegalArgumentException(
+                    "Bot username must be 5-50 characters containing only lowercase letters, digits, and underscores");
+        }
+        if (normalized.equals("_bot")) {
+            throw new IllegalArgumentException("Bot username must have characters before '_bot'");
+        }
+        return normalized;
+    }
+
+    void validateWebhookUrl(String url) {
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid webhookUrl format");
+        }
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        boolean validScheme = "https".equals(scheme) || (allowInsecureWebhooks && "http".equals(scheme));
+        if (!validScheme) {
+            throw new IllegalArgumentException("webhookUrl must use https://");
+        }
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        if (host.isBlank()) {
+            throw new IllegalArgumentException("webhookUrl must include a valid host");
+        }
+        if (!allowInsecureWebhooks && (BLOCKED_WEBHOOK_HOSTS.contains(host) || host.endsWith(".local") || host.endsWith(".internal"))) {
+            throw new IllegalArgumentException("webhookUrl cannot target localhost or internal network addresses");
+        }
+    }
+
+    private String generateUniqueBotToken() {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            String candidate = BOT_TOKEN_PREFIX + generateSecureRandomString(32);
+            if (!botRepository.existsByBotToken(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Could not generate a unique bot token");
+    }
+
+    private static String generateSecureRandomString(int numBytes) {
+        byte[] bytes = new byte[numBytes];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private BotResponse toBotResponse(Bot bot) {
+        User botUser = bot.getBotUser();
+        return BotResponse.builder()
+                .id(bot.getId())
+                .botUserId(botUser.getId())
+                .name(bot.getName())
+                .username(botUser.getUsername())
+                .description(bot.getDescription())
+                .ownerId(botUser.getOwnerId())
+                .botToken(bot.getBotToken())
+                .webhookUrl(bot.getWebhookUrl())
+                .hasWebhookSecret(bot.getWebhookSecret() != null && !bot.getWebhookSecret().isBlank())
+                .commands(bot.getCommands() != null ? List.copyOf(bot.getCommands()) : List.of())
+                .autoReplyRules(bot.getAutoReplyRules() != null ? List.copyOf(bot.getAutoReplyRules()) : List.of())
+                .isActive(bot.isActive())
+                .createdAt(bot.getCreatedAt())
+                .updatedAt(bot.getUpdatedAt())
+                .build();
+    }
+}

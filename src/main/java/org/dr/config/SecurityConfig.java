@@ -1,6 +1,7 @@
 package org.dr.config;
 
 import lombok.RequiredArgsConstructor;
+import org.dr.util.BotTokenAuthFilter;
 import org.dr.util.JwtFilter;
 import org.dr.util.SecurityRateLimitFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -23,6 +24,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 @RequiredArgsConstructor
 public class SecurityConfig {
     private final JwtFilter jwtFilter;
+    private final BotTokenAuthFilter botTokenAuthFilter;
     private final SecurityRateLimitFilter securityRateLimitFilter;
 
     @Bean
@@ -34,6 +36,14 @@ public class SecurityConfig {
     public FilterRegistrationBean<SecurityRateLimitFilter> disableRateLimitAutoRegistration(
             SecurityRateLimitFilter filter) {
         FilterRegistrationBean<SecurityRateLimitFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
+    }
+
+    @Bean
+    public FilterRegistrationBean<BotTokenAuthFilter> disableBotTokenAutoRegistration(
+            BotTokenAuthFilter filter) {
+        FilterRegistrationBean<BotTokenAuthFilter> reg = new FilterRegistrationBean<>(filter);
         reg.setEnabled(false);
         return reg;
     }
@@ -55,8 +65,9 @@ public class SecurityConfig {
             )
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico", "/api/auth/oauth-config").permitAll()
+                .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico", "/api/auth/oauth-config", "/api/public/profiles/shared/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/google").permitAll()
+                .requestMatchers("/api/bot-api/**").permitAll()
                 .requestMatchers("/error", "/ws/**", "/chat", "/uploads/**").permitAll()
                 .requestMatchers("/storage/v1/object/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/media/stream/**", "/api/media/hls/**").permitAll()
@@ -68,6 +79,7 @@ public class SecurityConfig {
                 res.getWriter().write("{\"status\":\"401\",\"error\":\"UNAUTHORIZED\",\"message\":\"Unauthorized\"}");
             }))
             .addFilterBefore(securityRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(botTokenAuthFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

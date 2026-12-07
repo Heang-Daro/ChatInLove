@@ -15,6 +15,7 @@ import org.dr.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,6 +34,7 @@ import java.util.Set;
 public class FcmService {
 
     private static final long CALL_TTL_MILLIS = 45_000L;
+    private static final int MAX_FCM_DATA_BYTES = 3800;
     private static final String CHAT_MESSAGES_CHANNEL = "chat_messages_channel";
 
     @Autowired(required = false)
@@ -210,11 +212,18 @@ public class FcmService {
         if (isGroup && groupName != null && !groupName.isBlank()) {
             data.put("groupName", groupName);
         }
-        if (!isGroup && sdpJson != null && !sdpJson.isBlank()) {
-            data.put("sdp", sdpJson);
-        }
         if (avatar != null && !avatar.isBlank()) {
             data.put("avatar", avatar);
+        }
+        if (!isGroup && sdpJson != null && !sdpJson.isBlank()) {
+            int baseBytes = estimateDataBytes(data);
+            int sdpBytes = 3 + sdpJson.getBytes(StandardCharsets.UTF_8).length;
+            if (baseBytes + sdpBytes <= MAX_FCM_DATA_BYTES) {
+                data.put("sdp", sdpJson);
+            } else {
+                log.info("[FCM] Omitting sdp from FCM payload ({} bytes > {} limit); callee will receive SDP on STOMP reconnect",
+                        baseBytes + sdpBytes, MAX_FCM_DATA_BYTES);
+            }
         }
 
         sendHighPriorityDataPush(fcmToken, data);
@@ -324,6 +333,17 @@ public class FcmService {
 
     public void sendDataPush(String fcmToken, Map<String, String> data) {
         sendHighPriorityDataPush(fcmToken, data);
+    }
+
+    private int estimateDataBytes(Map<String, String> data) {
+        int total = 0;
+        for (Map.Entry<String, String> e : data.entrySet()) {
+            total += e.getKey().getBytes(StandardCharsets.UTF_8).length;
+            if (e.getValue() != null) {
+                total += e.getValue().getBytes(StandardCharsets.UTF_8).length;
+            }
+        }
+        return total;
     }
 
     private String buildMessagePreview(String content) {

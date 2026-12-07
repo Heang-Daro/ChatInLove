@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dr.model.CallSession;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.repository.CallSessionRepository;
+import org.dr.repository.UserRepository;
 import org.dr.service.CallSessionRegistry;
 import org.dr.service.CallSessionService;
 import org.dr.service.PresenceService;
@@ -37,6 +38,7 @@ public class PresenceEventListener {
     private final CallSessionService callSessionService;
     private final CallSessionRegistry callSessionRegistry;
     private final CallSessionRepository callSessionRepository;
+    private final UserRepository userRepository;
     private final SimpMessagingTemplate messaging;
 
     @EventListener
@@ -55,12 +57,20 @@ public class PresenceEventListener {
         List<CallSession> pending = callSessionService.findPendingCallsForReceiver(userId);
         if (!pending.isEmpty()) {
             CallSession session = pending.get(0); // most recent
+            var callerOpt = userRepository.findById(session.getCallerId());
+            String callerName = callerOpt.map(u -> u.getUsername()).orElse(session.getCallerId());
+            String callerAvatar = callerOpt.map(u -> u.getProfileImageUrl()).orElse("");
+
             log.info("[Presence] Delivering missed call {} to user {} on reconnect",
                     session.getId(), userId);
             messaging.convertAndSendToUser(userId, "/queue/signal", Map.of(
                     "type",          "CALL_OFFER",
                     "callSessionId", session.getId(),
+                    "callId",        session.getId(),
                     "fromUserId",    session.getCallerId(),
+                    "callerUserId",  session.getCallerId(),
+                    "callerName",    callerName,
+                    "avatar",        callerAvatar,
                     "callType",      session.getCallType().name(),
                     "sdp",           session.getSdpOffer() != null
                                         ? session.getSdpOffer() : "",

@@ -55,6 +55,46 @@ public class CallController {
     }
 
     /**
+     * Acknowledge that the callee's device is ringing (e.g. after waking up via FCM/CallKit).
+     * Pushes CALLEE_RINGING to the caller so their UI switches from "Calling..." to "Ringing...".
+     */
+    @PostMapping("/ringing/{sessionId}")
+    public ResponseEntity<Map<String, Object>> acknowledgeRinging(
+            @PathVariable String sessionId,
+            @RequestBody(required = false) Map<String, String> body,
+            @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String calleeId = user.getId();
+
+        CallSession session = callSessionRepository.findById(sessionId).orElse(null);
+        if (session == null || !calleeId.equals(session.getReceiverId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        String convId = session.getConversationId();
+        if ((convId == null || convId.isBlank()) && body != null) {
+            convId = body.get("conversationId");
+        }
+        String resolvedConvId = convId != null ? convId : "";
+
+        if (session.getStatus() == org.dr.model.enums.CallSessionStatus.RINGING) {
+            Map<String, Object> signal = new HashMap<>();
+            signal.put("type", "CALLEE_RINGING");
+            signal.put("callSessionId", sessionId);
+            signal.put("callId", sessionId);
+            signal.put("conversationId", resolvedConvId);
+            signal.put("fromUserId", calleeId);
+            messagingTemplate.convertAndSendToUser(session.getCallerId(), "/queue/signal", signal);
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "status", session.getStatus().name(),
+                "callSessionId", sessionId,
+                "conversationId", resolvedConvId
+        ));
+    }
+
+    /**
      * Accept a call synchronously via HTTP.
      */
     @PostMapping("/accept/{sessionId}")

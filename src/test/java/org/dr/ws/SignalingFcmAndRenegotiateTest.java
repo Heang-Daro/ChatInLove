@@ -49,10 +49,12 @@ class SignalingFcmAndRenegotiateTest {
         final List<CallPush> pushes = new ArrayList<>();
 
         @Override
-        public void sendHighPriorityDataPush(String fcmToken, Map<String, String> data) {
+        public boolean sendHighPriorityDataPush(String fcmToken, Map<String, String> data) {
             if (fcmToken != null && !fcmToken.isBlank()) {
                 pushes.add(new CallPush(fcmToken, new HashMap<>(data)));
+                return true;
             }
+            return false;
         }
     }
 

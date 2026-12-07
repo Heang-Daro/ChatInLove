@@ -9,6 +9,7 @@ import org.dr.model.CallSession;
 import org.dr.model.GroupCallSession;
 import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.MessageType;
+import org.dr.repository.CallSessionRepository;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.UserRepository;
 import org.dr.service.CallPolicyService;
@@ -38,6 +39,7 @@ import java.util.Set;
 public class SignalingController {
 
     private final SimpMessagingTemplate messaging;
+    private final CallSessionRepository callSessionRepository;
     private final ConversationRepository conversationRepository;
     private final UserRepository userRepository;
     private final CallPolicyService callPolicyService;
@@ -129,6 +131,10 @@ public class SignalingController {
         notifyEndedCalls(result.getEndedCalls(), callerId);
 
         CallSession session = result.getCallSession();
+        if (convId != null && !convId.isBlank() && !convId.equals(session.getConversationId())) {
+            session.setConversationId(convId);
+            callSessionRepository.save(session);
+        }
         payload.put("callSessionId", session.getId());
         payload.put("callId", session.getId());
         payload.put("callerId", callerId);
@@ -569,7 +575,7 @@ public class SignalingController {
                                         String callType,
                                         String sdpJson) {
         log.info("[Signal] Triggering high-priority data-only FCM call push to offline receiver {}", receiverId);
-        fcmService.sendIncomingCallToUser(
+        boolean sent = fcmService.sendIncomingCallToUser(
                 receiverId,
                 "INCOMING_CALL",
                 callerId,
@@ -582,6 +588,15 @@ public class SignalingController {
                 sdpJson,
                 callerAvatar
         );
+        if (sent) {
+            messaging.convertAndSendToUser(callerId, "/queue/signal", Map.of(
+                    "type", "CALLEE_RINGING",
+                    "callSessionId", callSessionId,
+                    "callId", callSessionId,
+                    "conversationId", conversationId != null ? conversationId : "",
+                    "fromUserId", receiverId
+            ));
+        }
     }
 
     private void sendGroupCallFcmPush(String conversationId,

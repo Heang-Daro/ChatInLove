@@ -66,28 +66,34 @@ public class FcmService {
 
     /**
      * Send a data-only high-priority incoming call push to all active tokens of {@code targetUserId}.
+     *
+     * @return {@code true} if at least one FCM message was accepted by Firebase
      */
-    public void sendIncomingCallToUser(String targetUserId,
-                                       String type,
-                                       String callerId,
-                                       String callerName,
-                                       String callSessionId,
-                                       String conversationId,
-                                       String callType,
-                                       boolean isGroup,
-                                       String groupName,
-                                       String sdpJson,
-                                       String avatar) {
+    public boolean sendIncomingCallToUser(String targetUserId,
+                                          String type,
+                                          String callerId,
+                                          String callerName,
+                                          String callSessionId,
+                                          String conversationId,
+                                          String callType,
+                                          boolean isGroup,
+                                          String groupName,
+                                          String sdpJson,
+                                          String avatar) {
         List<String> tokens = resolveFcmTokensForUser(targetUserId);
         log.info("[FCM] Preparing {} push for user={} (tokens={})", type, targetUserId, tokens.size());
         if (tokens.isEmpty()) {
             log.info("[FCM] Skipping {} push for user={} (0 registered tokens)", type, targetUserId);
-            return;
+            return false;
         }
+        boolean anySent = false;
         for (String token : tokens) {
-            sendIncomingCallPush(token, type, callerId, callerName, callSessionId,
-                    conversationId, callType, isGroup, groupName, sdpJson, avatar);
+            if (sendIncomingCallPush(token, type, callerId, callerName, callSessionId,
+                    conversationId, callType, isGroup, groupName, sdpJson, avatar)) {
+                anySent = true;
+            }
         }
+        return anySent;
     }
 
     /**
@@ -177,20 +183,20 @@ public class FcmService {
     /**
      * Send a data-only, high-priority incoming call push (1-on-1 or group) to a device.
      */
-    public void sendIncomingCallPush(String fcmToken,
-                                     String type,
-                                     String callerId,
-                                     String callerName,
-                                     String callSessionId,
-                                     String conversationId,
-                                     String callType,
-                                     boolean isGroup,
-                                     String groupName,
-                                     String sdpJson,
-                                     String avatar) {
+    public boolean sendIncomingCallPush(String fcmToken,
+                                        String type,
+                                        String callerId,
+                                        String callerName,
+                                        String callSessionId,
+                                        String conversationId,
+                                        String callType,
+                                        boolean isGroup,
+                                        String groupName,
+                                        String sdpJson,
+                                        String avatar) {
         if (fcmToken == null || fcmToken.isBlank()) {
             log.debug("[FCM] No token provided for call push — skipping");
-            return;
+            return false;
         }
 
         String resolvedCallType = (callType != null && !callType.isBlank()) ? callType : "AUDIO";
@@ -226,7 +232,7 @@ public class FcmService {
             }
         }
 
-        sendHighPriorityDataPush(fcmToken, data);
+        return sendHighPriorityDataPush(fcmToken, data);
     }
 
     /**
@@ -258,12 +264,12 @@ public class FcmService {
     /**
      * Sends a data-only payload (no notification block) with HIGH priority and 45s TTL.
      */
-    public void sendHighPriorityDataPush(String fcmToken, Map<String, String> data) {
-        if (fcmToken == null || fcmToken.isBlank()) return;
+    public boolean sendHighPriorityDataPush(String fcmToken, Map<String, String> data) {
+        if (fcmToken == null || fcmToken.isBlank()) return false;
         if (FirebaseApp.getApps().isEmpty()) {
             log.warn("[FCM] FirebaseApp is NOT initialized — dropping {} push (token={})",
                     data.get("type"), maskToken(fcmToken));
-            return;
+            return false;
         }
 
         try {
@@ -286,9 +292,11 @@ public class FcmService {
             String response = FirebaseMessaging.getInstance().send(msg);
             log.info("[FCM] High-priority data push ({}) sent to token={} → messageId={}",
                     data.get("type"), maskToken(fcmToken), response);
+            return true;
         } catch (FirebaseMessagingException e) {
             log.error("[FCM] Failed high-priority data push ({}) to token={}: errorCode={} message={}",
                     data.get("type"), maskToken(fcmToken), e.getMessagingErrorCode(), e.getMessage());
+            return false;
         }
     }
 

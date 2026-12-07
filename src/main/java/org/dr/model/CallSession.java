@@ -40,6 +40,9 @@ public class CallSession {
     @Column(name = "receiver_device_id")
     private String receiverDeviceId;
 
+    @Column(name = "conversation_id")
+    private String conversationId;
+
     /** The full SDP offer so the callee can answer after reconnecting. */
     @Column(name = "sdp_offer", columnDefinition = "TEXT")
     private String sdpOffer;

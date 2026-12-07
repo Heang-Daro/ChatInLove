@@ -50,17 +50,22 @@ public class DeviceLocationResolver {
     void init() {
         Thread loader = new Thread(() -> {
             try {
+                // Delay so Browscap's heavy regex compilation does not compete for CPU during app startup
+                Thread.sleep(60_000L);
                 uaParser = new UserAgentService().loadParser(List.of(
                         BrowsCapField.BROWSER,
                         BrowsCapField.DEVICE_TYPE,
                         BrowsCapField.DEVICE_NAME,
                         BrowsCapField.PLATFORM));
                 log.info("Browscap UserAgentParser loaded");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             } catch (Exception e) {
                 log.warn("Browscap parser unavailable, device detection falls back to caller: {}", e.getMessage());
             }
         }, "browscap-loader");
         loader.setDaemon(true);
+        loader.setPriority(Thread.MIN_PRIORITY);
         loader.start();
     }
 

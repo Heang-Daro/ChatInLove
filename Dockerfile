@@ -19,4 +19,4 @@ COPY --from=build /app/target/*.jar app.jar
 ENV PORT=2026
 EXPOSE 2026
 
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-2026} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "java -XX:+UseSerialGC -XX:MaxRAMPercentage=75.0 -XX:TieredStopAtLevel=1 -Dserver.port=${PORT:-2026} -jar /app/app.jar"]

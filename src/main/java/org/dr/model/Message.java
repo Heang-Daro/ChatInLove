@@ -45,6 +45,19 @@ public class Message {
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
+
+    @Column(name = "is_encrypted", nullable = false)
+    @Builder.Default
+    private boolean isEncrypted = false;
+
+    @Column(name = "encryption_algorithm", length = 64)
+    private String encryptionAlgorithm;
+
+    @Column(name = "sender_key_version")
+    private Integer senderKeyVersion;
+
+    @Column(name = "encryption_iv", length = 255)
+    private String encryptionIv;
     
 
     @Column(nullable = false, updatable = false)

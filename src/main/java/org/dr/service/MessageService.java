@@ -65,11 +65,17 @@ public class MessageService {
         }
 
         MessageType msgType = request.messageType() != null ? request.messageType() : MessageType.TEXT;
+        boolean encrypted = Boolean.TRUE.equals(request.isEncrypted());
+        String storedContent = encrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content());
         Message message = Message.builder()
                 .conversation(conversation)
                 .sender(sender)
                 .type(msgType)
-                .content(storageUrlService.toAbsoluteUrl(request.content()))
+                .content(storedContent)
+                .isEncrypted(encrypted)
+                .encryptionAlgorithm(encrypted ? request.encryptionAlgorithm() : null)
+                .senderKeyVersion(encrypted ? request.senderKeyVersion() : null)
+                .encryptionIv(encrypted ? request.encryptionIv() : null)
                 .build();
         message = messageRepository.save(message);
         MessageResponse response = toResponse(message);
@@ -197,6 +203,10 @@ public class MessageService {
                 .deletedAt(message.getDeletedAt())
                 .relatedCallId(message.getRelatedCallId())
                 .sequenceId(message.getSequenceId())
+                .isEncrypted(message.isEncrypted())
+                .encryptionAlgorithm(message.getEncryptionAlgorithm())
+                .senderKeyVersion(message.getSenderKeyVersion())
+                .encryptionIv(message.getEncryptionIv())
                 .build();
     }
 

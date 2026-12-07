@@ -438,7 +438,7 @@ public class ConversationService {
 
     private MessageResponse toMessageResponse(Message message, boolean trimContent) {
         String content = message.getContent();
-        if (trimContent && content != null && content.length() > LAST_MESSAGE_PREVIEW_LENGTH) {
+        if (trimContent && !message.isEncrypted() && content != null && content.length() > LAST_MESSAGE_PREVIEW_LENGTH) {
             content = content.substring(0, LAST_MESSAGE_PREVIEW_LENGTH - 3) + "...";
         }
         return MessageResponse.builder()
@@ -451,6 +451,10 @@ public class ConversationService {
                 .isRead(message.isRead())
                 .createdAt(message.getCreatedAt())
                 .sequenceId(message.getSequenceId())
+                .isEncrypted(message.isEncrypted())
+                .encryptionAlgorithm(message.getEncryptionAlgorithm())
+                .senderKeyVersion(message.getSenderKeyVersion())
+                .encryptionIv(message.getEncryptionIv())
                 .build();
     }
 }

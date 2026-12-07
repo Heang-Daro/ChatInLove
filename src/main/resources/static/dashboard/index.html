@@ -3,677 +3,408 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ChatInLove — Admin & SOC Dashboard</title>
+  <title>ChatInLove — Admin &amp; SOC Console</title>
+  <link rel="stylesheet" href="/dashboard/css/tokens.css" />
+  <link rel="stylesheet" href="/dashboard/css/base.css" />
+  <link rel="stylesheet" href="/dashboard/css/layout.css" />
+  <link rel="stylesheet" href="/dashboard/css/components.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <style>
-    :root {
-      --bg: #0b1020;
-      --surface: #131a2e;
-      --surface-2: #1a233d;
-      --border: #263253;
-      --text: #e6ecff;
-      --muted: #93a1c6;
-      --accent: #6366f1;
-      --accent-hover: #4f46e5;
-      --ok: #10b981;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-    .container {
-      max-width: 1320px;
-      margin: 0 auto;
-      padding: 24px;
-    }
-    .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border);
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .brand-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: var(--ok);
-      box-shadow: 0 0 10px var(--ok);
-    }
-    .brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
-    .subtitle { font-size: 13px; color: var(--muted); }
-    .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .btn {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      padding: 7px 12px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn:hover { background: #232f52; }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
-    .btn-danger:hover { background: rgba(239,68,68,0.28); }
-    .btn-sm { padding: 4px 8px; font-size: 12px; }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-    }
-    .pill.ok { color: var(--ok); border-color: rgba(16,185,129,0.35); }
-    .pill.warn { color: var(--warn); border-color: rgba(245,158,11,0.35); }
-    .pill.danger { color: #fca5a5; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.12); }
-
-    .login-wrap {
-      max-width: 420px;
-      margin: 80px auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 28px;
-    }
-    .login-wrap h2 { margin: 0 0 6px; font-size: 20px; }
-    .login-wrap p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
-    .field { margin-bottom: 14px; }
-    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-    .field input, .inline-input {
-      width: 100%;
-      padding: 9px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 13px;
-    }
-    .inline-input { width: auto; min-width: 140px; }
-    .error-msg {
-      color: #fca5a5;
-      background: rgba(239, 68, 68, 0.12);
-      border: 1px solid rgba(239, 68, 68, 0.35);
-      padding: 10px 12px;
-      border-radius: 8px;
-      font-size: 13px;
-      margin-bottom: 14px;
-      display: none;
-    }
-    .toast {
-      padding: 10px 14px;
-      border-radius: 8px;
-      margin-bottom: 16px;
-      font-size: 13px;
-      background: rgba(16, 185, 129, 0.14);
-      border: 1px solid rgba(16, 185, 129, 0.4);
-      color: #a7f3d0;
-      display: none;
-    }
-
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 12px;
-      margin-bottom: 22px;
-    }
-    .kpi {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-    }
-    .kpi.alert { border-color: rgba(239,68,68,0.45); }
-    .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
-      gap: 18px;
-      margin-bottom: 18px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      overflow: hidden;
-      margin-bottom: 18px;
-    }
-    .card-header {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .card-header h3 { margin: 0; font-size: 15px; font-weight: 600; }
-    .soc-bar {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      align-items: center;
-      background: rgba(255,255,255,0.02);
-    }
-    .table-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td {
-      padding: 9px 12px;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--surface-2); position: sticky; top: 0; }
-    tr:last-child td { border-bottom: none; }
-    .empty { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
-    .hidden { display: none !important; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #c7d2fe; }
-  </style>
 </head>
 <body>
 
-  <!-- Login View -->
-  <div id="loginView" class="login-wrap hidden">
-    <h2>ChatInLove Admin & SOC</h2>
-    <p>Admin sign-in required. Configure <code>ADMIN_EMAILS</code> on Render to grant your account ADMIN access.</p>
-    <div id="loginError" class="error-msg"></div>
-    <form id="loginForm">
-      <div class="field">
-        <label for="email">Admin Email</label>
-        <input id="email" type="email" required placeholder="admin@example.com" />
-      </div>
-      <div class="field">
-        <label for="password">Password</label>
-        <input id="password" type="password" required placeholder="••••••••" />
-      </div>
-      <button type="submit" class="btn btn-primary" style="width:100%">Sign In</button>
-    </form>
-    <div id="googleDivider" class="hidden" style="text-align:center;margin:16px 0 12px;color:var(--muted);font-size:12px;">— or —</div>
-    <div id="googleBtnWrap" class="hidden" style="display:flex;justify-content:center;"></div>
-  </div>
-
-  <!-- Dashboard View -->
-  <div id="dashboardView" class="container hidden">
-    <div class="topbar">
-      <div class="brand">
-        <span class="brand-dot" id="healthDot"></span>
-        <div>
-          <h1>ChatInLove Admin & SOC Dashboard</h1>
-          <div class="subtitle" id="metaLine">Loading server & security metrics...</div>
-        </div>
-      </div>
-      <div class="actions">
-        <span class="pill" id="fcmPill">FCM: --</span>
-        <span class="pill" id="uptimePill">Uptime: --</span>
-        <button class="btn" id="refreshBtn">Refresh</button>
-        <button class="btn" id="logoutBtn">Sign Out</button>
-      </div>
-    </div>
-
-    <div id="toast" class="toast"></div>
-
-    <div class="kpi-grid">
-      <div class="kpi"><div class="kpi-label">Total Users</div><div class="kpi-value" id="kpiTotalUsers">-</div></div>
-      <div class="kpi"><div class="kpi-label">Online Users</div><div class="kpi-value" id="kpiOnlineUsers">-</div></div>
-      <div class="kpi"><div class="kpi-label">Conversations</div><div class="kpi-value" id="kpiConversations">-</div></div>
-      <div class="kpi"><div class="kpi-label">Messages</div><div class="kpi-value" id="kpiMessages">-</div></div>
-      <div class="kpi"><div class="kpi-label">Active Calls</div><div class="kpi-value" id="kpiActiveCalls">-</div></div>
-      <div class="kpi"><div class="kpi-label">Live Locations</div><div class="kpi-value" id="kpiLiveLocations">-</div></div>
-      <div class="kpi alert"><div class="kpi-label">SOC Alerts (24h)</div><div class="kpi-value" id="kpiSocAlerts">-</div></div>
-      <div class="kpi alert"><div class="kpi-label">Banned IPs</div><div class="kpi-value" id="kpiBlockedIps">-</div></div>
-    </div>
-
-    <!-- SOC Security Operations Center -->
-    <div class="card">
-      <div class="card-header">
-        <h3>Security Operations Center (SOC) — Threat Defense & Controls</h3>
-        <div class="actions">
-          <button class="btn btn-danger btn-sm" id="purgeExampleBtn">Purge @example.com Bots</button>
-        </div>
-      </div>
-      <div class="soc-bar">
-        <input id="banIpInput" class="inline-input" placeholder="IP to ban (e.g. 1.2.3.4)" />
-        <input id="banReasonInput" class="inline-input" style="min-width:220px" placeholder="Reason (e.g. Spam registration)" />
-        <input id="banHoursInput" class="inline-input" style="min-width:110px;width:110px" type="number" min="1" placeholder="Hours (blank=∞)" />
-        <button class="btn btn-danger" id="banIpBtn">Ban IP</button>
-      </div>
-      <div class="grid-2" style="margin:0; gap:0;">
-        <div style="border-right:1px solid var(--border)">
-          <div class="card-header"><h3>Active Blocked IPs</h3></div>
-          <div class="table-wrap" id="blockedIpsTable"></div>
+  <!-- ═══ LOGIN VIEW ═══════════════════════════════════════════ -->
+  <div id="loginView" class="login-shell hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="logo-badge">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
         </div>
         <div>
-          <div class="card-header"><h3>Top Offending IPs (24h)</h3></div>
-          <div class="table-wrap" id="topOffendersTable"></div>
+          <h1>ChatInLove Console</h1>
+          <span>Admin &amp; Security Operations Center</span>
         </div>
       </div>
-      <div class="card-header" style="border-top:1px solid var(--border)"><h3>Live Security Events Feed (Latest 50)</h3></div>
-      <div class="table-wrap" id="socEventsTable"></div>
-    </div>
 
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-header"><h3>Online Users (WebSocket)</h3></div>
-        <div class="table-wrap" id="onlineUsersTable"></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><h3>Active Calls (Private & Group)</h3></div>
-        <div class="table-wrap" id="activeCallsTable"></div>
-      </div>
-    </div>
+      <p class="login-hint">Sign in with your administrator account to monitor real-time calls, locations, users, and SOC alerts.</p>
+      <div id="loginError" class="alert-box"></div>
 
-    <div class="card">
-      <div class="card-header"><h3>Active Live Location Sharing</h3></div>
-      <div class="table-wrap" id="liveLocationsTable"></div>
-    </div>
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="email">Admin Email</label>
+          <input id="email" class="input" type="email" required placeholder="admin@gmail.com" autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <div class="input-wrap">
+            <input id="password" class="input" type="password" required placeholder="Enter your password" autocomplete="current-password" style="padding-right:42px" />
+            <button type="button" class="eye-btn" id="togglePwdBtn" title="Show/Hide password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-lg" style="width:100%">Sign In</button>
+      </form>
 
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-header"><h3>Recent Conversations</h3></div>
-        <div class="table-wrap" id="conversationsTable"></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><h3>Recent Users</h3></div>
-        <div class="table-wrap" id="usersTable"></div>
-      </div>
+      <div id="googleDivider" class="divider hidden">or continue with</div>
+      <div id="googleBtnWrap" class="hidden" style="display:flex;justify-content:center;"></div>
     </div>
   </div>
 
-  <script>
-    const TOKEN_KEY = "chatinlove_dashboard_jwt";
-    let refreshTimer = null;
+  <!-- ═══ DASHBOARD APP SHELL ══════════════════════════════════ -->
+  <div id="dashboardView" class="app-shell hidden">
+    <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
 
-    const loginView = document.getElementById("loginView");
-    const dashboardView = document.getElementById("dashboardView");
-    const loginError = document.getElementById("loginError");
-    const toastEl = document.getElementById("toast");
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <div class="logo-badge">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        </div>
+        <div>
+          <div class="sidebar-brand-name">ChatInLove</div>
+          <div class="sidebar-brand-sub">Admin &amp; SOC v2</div>
+        </div>
+      </div>
 
-    function getToken() { return localStorage.getItem(TOKEN_KEY); }
+      <nav class="nav-list">
+        <div class="nav-section">Workspace</div>
+        <button class="nav-item active" data-nav="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          Overview
+        </button>
+        <button class="nav-item" data-nav="soc">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          SOC &amp; Security
+          <span id="navSocBadge" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-nav="live">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+          Live Monitor
+          <span id="navLiveBadge" class="nav-badge ok">0</span>
+        </button>
+        <button class="nav-item" data-nav="directory">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Users &amp; Chats
+          <span id="navUsersBadge" class="nav-badge">0</span>
+        </button>
+      </nav>
 
-    function showToast(msg) {
-      toastEl.textContent = msg;
-      toastEl.style.display = "block";
-      setTimeout(() => { toastEl.style.display = "none"; }, 5000);
-    }
+      <div class="sidebar-foot">
+        <div class="admin-card">
+          <div class="avatar" id="adminAvatar">A</div>
+          <div class="admin-meta">
+            <div class="admin-name" id="adminName">Admin</div>
+            <div class="admin-email" id="adminEmail">...</div>
+          </div>
+        </div>
+        <button class="btn" id="logoutBtn" style="width:100%">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          Sign Out
+        </button>
+      </div>
+    </aside>
 
-    function showLogin(msg) {
-      if (refreshTimer) clearInterval(refreshTimer);
-      dashboardView.classList.add("hidden");
-      loginView.classList.remove("hidden");
-      if (msg) {
-        loginError.textContent = msg;
-        loginError.style.display = "block";
-      } else {
-        loginError.style.display = "none";
-      }
-    }
+    <div class="main-area">
+      <header class="header">
+        <div class="header-left">
+          <button class="btn btn-ghost menu-btn" id="menuBtn" style="padding:0 8px">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h2 class="page-title" id="pageTitle">Overview</h2>
+            <div class="page-sub" id="lastSyncText">Syncing...</div>
+          </div>
+        </div>
+        <div class="header-right">
+          <button class="btn btn-sm" id="autoRefreshBtn" title="Toggle auto-refresh">
+            <span class="dot pulse" id="liveDot" style="color:var(--ok)"></span>
+            <span id="autoRefreshLabel">Live (10s)</span>
+          </button>
+          <button class="btn btn-sm" id="refreshBtn" title="Refresh now">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            Refresh
+          </button>
+          <button class="btn btn-sm" id="themeBtn" title="Toggle Dark/Light Theme">Theme</button>
+        </div>
+      </header>
 
-    function showDashboard() {
-      loginView.classList.add("hidden");
-      dashboardView.classList.remove("hidden");
-      loadOverview();
-      if (refreshTimer) clearInterval(refreshTimer);
-      refreshTimer = setInterval(loadOverview, 10000);
-    }
+      <main class="content">
+        <!-- ── TAB 1: OVERVIEW ─────────────────────────────── -->
+        <section id="tab-overview">
+          <div class="status-strip">
+            <div class="status-group">
+              <span class="pill ok"><span class="dot pulse"></span>API Online</span>
+              <span class="pill" id="fcmPill">FCM: --</span>
+              <span class="pill" id="uptimePill">Uptime: --</span>
+            </div>
+            <div class="status-group">
+              <button class="btn btn-sm btn-danger" data-action="open-ban">+ Ban IP</button>
+              <button class="btn btn-sm" data-nav="soc">Open SOC →</button>
+            </div>
+          </div>
 
-    function escapeHtml(val) {
-      if (val === null || val === undefined) return "";
-      return String(val)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
+          <div class="kpi-grid">
+            <div class="kpi-card" data-nav="directory">
+              <div class="kpi-top">
+                <span class="kpi-label">Total Users</span>
+                <div class="kpi-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
+              </div>
+              <div class="kpi-value" id="kpiTotalUsers">-</div>
+              <div class="kpi-foot" id="kpiOnlineFoot">0 online now</div>
+            </div>
 
-    function formatTime(iso) {
-      if (!iso) return "-";
-      const d = new Date(iso);
-      return isNaN(d.getTime()) ? escapeHtml(iso) : d.toLocaleString();
-    }
+            <div class="kpi-card" data-nav="live">
+              <div class="kpi-top">
+                <span class="kpi-label">Active Calls</span>
+                <div class="kpi-icon ok"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>
+              </div>
+              <div class="kpi-value" id="kpiActiveCalls">-</div>
+              <div class="kpi-foot" id="kpiCallsFoot">Private &amp; Group</div>
+            </div>
 
-    function formatUptime(sec) {
-      if (sec == null) return "--";
-      const h = Math.floor(sec / 3600);
-      const m = Math.floor((sec % 3600) / 60);
-      const s = sec % 60;
-      return `${h}h ${m}m ${s}s`;
-    }
+            <div class="kpi-card" data-nav="live">
+              <div class="kpi-top">
+                <span class="kpi-label">Live Locations</span>
+                <div class="kpi-icon warn"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></div>
+              </div>
+              <div class="kpi-value" id="kpiLiveLocations">-</div>
+              <div class="kpi-foot">Active GPS shares</div>
+            </div>
 
-    function severityPill(sev) {
-      const cls = (sev === "CRITICAL" || sev === "HIGH") ? "danger" : (sev === "MEDIUM" ? "warn" : "ok");
-      return `<span class="pill ${cls}">${escapeHtml(sev)}</span>`;
-    }
+            <div class="kpi-card" data-nav="directory">
+              <div class="kpi-top">
+                <span class="kpi-label">Messages</span>
+                <div class="kpi-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+              </div>
+              <div class="kpi-value" id="kpiMessages">-</div>
+              <div class="kpi-foot" id="kpiConvsFoot">0 conversations</div>
+            </div>
 
-    function renderTable(elId, headers, rows, emptyText) {
-      const el = document.getElementById(elId);
-      if (!rows || rows.length === 0) {
-        el.innerHTML = `<div class="empty">${escapeHtml(emptyText)}</div>`;
-        return;
-      }
-      const thead = `<tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr>`;
-      const tbody = rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
-      el.innerHTML = `<table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
-    }
+            <div class="kpi-card" data-nav="soc">
+              <div class="kpi-top">
+                <span class="kpi-label">SOC Alerts (24h)</span>
+                <div class="kpi-icon danger"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+              </div>
+              <div class="kpi-value" id="kpiSocAlerts">-</div>
+              <div class="kpi-foot" id="kpiSocFoot">0 high/critical</div>
+            </div>
 
-    async function banIp(ip, reason, hours) {
-      const res = await fetch("/api/soc/block-ip", {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${getToken()}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ ipAddress: ip, reason: reason || "Manual ban from SOC dashboard", durationHours: hours || null })
-      });
-      if (res.ok) {
-        showToast(`Banned IP ${ip}`);
-        loadOverview();
-      } else {
-        alert("Failed to ban IP");
-      }
-    }
+            <div class="kpi-card" data-nav="soc">
+              <div class="kpi-top">
+                <span class="kpi-label">Banned IPs</span>
+                <div class="kpi-icon danger"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg></div>
+              </div>
+              <div class="kpi-value" id="kpiBlockedIps">-</div>
+              <div class="kpi-foot">Active firewall rules</div>
+            </div>
+          </div>
 
-    async function unbanIp(ip) {
-      const res = await fetch(`/api/soc/block-ip/${encodeURIComponent(ip)}`, {
-        method: "DELETE",
-        headers: { "Authorization": `Bearer ${getToken()}` }
-      });
-      if (res.ok) {
-        showToast(`Unbanned IP ${ip}`);
-        loadOverview();
-      }
-    }
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Recent Security Alerts</h3>
+                <button class="btn btn-sm btn-ghost" data-nav="soc">View all →</button>
+              </div>
+              <div class="table-wrap" id="overviewAlertsTable"></div>
+            </div>
 
-    window.quickBan = (ip) => {
-      if (confirm(`Ban IP ${ip} for 24 hours?`)) banIp(ip, "Banned from SOC dashboard", 24);
-    };
-    window.quickUnban = (ip) => {
-      if (confirm(`Unban IP ${ip}?`)) unbanIp(ip);
-    };
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Live Presence &amp; Calls</h3>
+                <button class="btn btn-sm btn-ghost" data-nav="live">Monitor →</button>
+              </div>
+              <div class="table-wrap" id="overviewLiveTable"></div>
+            </div>
+          </div>
+        </section>
 
-    async function loadOverview() {
-      const token = getToken();
-      if (!token) { showLogin(); return; }
-      try {
-        const res = await fetch("/api/dashboard/overview", {
-          headers: { "Authorization": `Bearer ${token}` }
-        });
-        if (res.status === 401) {
-          localStorage.removeItem(TOKEN_KEY);
-          showLogin("Session expired. Please sign in again.");
-          return;
-        }
-        if (res.status === 403) {
-          localStorage.removeItem(TOKEN_KEY);
-          showLogin("Access denied (ADMIN role required). Add your email to ADMIN_EMAILS in Render Environment Variables.");
-          return;
-        }
-        if (!res.ok) throw new Error("Failed to load overview (" + res.status + ")");
-        const data = await res.json();
+        <!-- ── TAB 2: SOC & SECURITY ───────────────────────── -->
+        <section id="tab-soc" class="hidden">
+          <div id="postureBanner" class="posture-banner safe">
+            <div>
+              <h3 class="posture-title" id="postureTitle">Security Posture: Active Defense</h3>
+              <p class="posture-desc" id="postureDesc">Rate limiting, brute-force lockout, and fake-email blocking are active.</p>
+            </div>
+            <div class="status-group">
+              <button class="btn btn-danger" data-action="open-ban">+ Ban IP</button>
+              <button class="btn" data-action="open-purge">Purge Spam Bots</button>
+            </div>
+          </div>
 
-        const stats = data.stats || {};
-        const soc = data.soc || {};
-        document.getElementById("kpiTotalUsers").textContent = stats.totalUsers ?? 0;
-        document.getElementById("kpiOnlineUsers").textContent = stats.onlineUsers ?? 0;
-        document.getElementById("kpiConversations").textContent = stats.totalConversations ?? 0;
-        document.getElementById("kpiMessages").textContent = stats.totalMessages ?? 0;
-        document.getElementById("kpiActiveCalls").textContent =
-          (stats.activePrivateCalls ?? 0) + (stats.activeGroupCalls ?? 0);
-        document.getElementById("kpiLiveLocations").textContent = stats.activeLiveLocations ?? 0;
-        document.getElementById("kpiSocAlerts").textContent =
-          `${soc.highCriticalAlerts24h ?? 0} / ${soc.events24h ?? 0}`;
-        document.getElementById("kpiBlockedIps").textContent = soc.activeBlockedIpsCount ?? 0;
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Active Blocked IPs</h3>
+              </div>
+              <div class="table-wrap" id="blockedIpsTable"></div>
+            </div>
 
-        const fcmPill = document.getElementById("fcmPill");
-        if (data.firebaseInitialized) {
-          fcmPill.textContent = "FCM: Ready";
-          fcmPill.className = "pill ok";
-        } else {
-          fcmPill.textContent = "FCM: Disabled";
-          fcmPill.className = "pill warn";
-        }
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Top Offending IPs (24h)</h3>
+              </div>
+              <div class="table-wrap" id="topOffendersTable"></div>
+            </div>
+          </div>
 
-        document.getElementById("uptimePill").textContent = "Uptime: " + formatUptime(data.uptimeSeconds);
-        const cu = data.currentUser || {};
-        document.getElementById("metaLine").textContent =
-          `Admin: ${cu.username || cu.email || "Admin"} • Updated ${formatTime(data.serverTime)}`;
+          <div class="card" style="margin-top:18px">
+            <div class="card-head">
+              <h3 class="card-title">Security Events Audit Log</h3>
+              <span class="pill" id="socEventCountPill">0 events</span>
+            </div>
+            <div class="toolbar">
+              <div class="chips" id="severityChips">
+                <button class="chip active" data-sev="ALL">All</button>
+                <button class="chip" data-sev="CRITICAL">Critical</button>
+                <button class="chip" data-sev="HIGH">High</button>
+                <button class="chip" data-sev="MEDIUM">Medium</button>
+                <button class="chip" data-sev="LOW">Low</button>
+              </div>
+              <input id="socSearchInput" class="search-input" placeholder="Search IP, email, event, path..." />
+            </div>
+            <div class="table-wrap" id="socEventsTable"></div>
+          </div>
+        </section>
 
-        renderTable(
-          "blockedIpsTable",
-          ["IP", "Reason", "By", "Expires", "Action"],
-          (soc.blockedIps || []).map(b => [
-            `<code>${escapeHtml(b.ipAddress)}</code>`,
-            escapeHtml(b.reason),
-            escapeHtml(b.blockedBy),
-            b.expiresAt ? formatTime(b.expiresAt) : `<span class="pill danger">PERMANENT</span>`,
-            `<button class="btn btn-sm" onclick="quickUnban('${escapeHtml(b.ipAddress)}')">Unban</button>`
-          ]),
-          "No IPs currently blocked"
-        );
+        <!-- ── TAB 3: LIVE MONITOR ─────────────────────────── -->
+        <section id="tab-live" class="hidden">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Online Users (WebSocket)</h3>
+                <span class="pill ok" id="liveOnlinePill">0 online</span>
+              </div>
+              <div class="table-wrap" id="onlineUsersTable"></div>
+            </div>
 
-        renderTable(
-          "topOffendersTable",
-          ["IP", "Events (24h)", "Status", "Action"],
-          (soc.topOffendingIps || []).map(o => [
-            `<code>${escapeHtml(o.ipAddress)}</code>`,
-            escapeHtml(o.eventCount24h),
-            o.blocked ? `<span class="pill danger">BANNED</span>` : `<span class="pill warn">WATCH</span>`,
-            o.blocked
-              ? `<button class="btn btn-sm" onclick="quickUnban('${escapeHtml(o.ipAddress)}')">Unban</button>`
-              : `<button class="btn btn-danger btn-sm" onclick="quickBan('${escapeHtml(o.ipAddress)}')">Ban 24h</button>`
-          ]),
-          "No suspicious IPs in last 24h"
-        );
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">Active &amp; Ringing Calls</h3>
+                <span class="pill accent" id="liveCallsPill">0 calls</span>
+              </div>
+              <div class="table-wrap" id="activeCallsTable"></div>
+            </div>
+          </div>
 
-        renderTable(
-          "socEventsTable",
-          ["Time", "Severity", "Event", "IP", "Email", "Path", "Details"],
-          (soc.recentEvents || []).map(e => [
-            formatTime(e.createdAt),
-            severityPill(e.severity),
-            `<code>${escapeHtml(e.eventType)}</code>`,
-            e.ipAddress ? `<code>${escapeHtml(e.ipAddress)}</code>` : "-",
-            escapeHtml(e.email || "-"),
-            `<code>${escapeHtml(e.path || "-")}</code>`,
-            escapeHtml(e.details || "-")
-          ]),
-          "No security events recorded"
-        );
+          <div class="card" style="margin-top:18px">
+            <div class="card-head">
+              <h3 class="card-title">Live Location Sharing Sessions</h3>
+              <span class="pill warn" id="liveLocPill">0 active</span>
+            </div>
+            <div class="table-wrap" id="liveLocationsTable"></div>
+          </div>
+        </section>
 
-        renderTable(
-          "onlineUsersTable",
-          ["Username", "Email", "Status"],
-          (data.onlineUsers || []).map(u => [
-            escapeHtml(u.username),
-            escapeHtml(u.email),
-            `<span class="pill ok">ONLINE</span>`
-          ]),
-          "No users currently connected via WebSocket"
-        );
+        <!-- ── TAB 4: USERS & CHATS ────────────────────────── -->
+        <section id="tab-directory" class="hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">Users Directory</h3>
+              <button class="btn btn-sm btn-danger" data-action="open-purge">Purge Spam Bots</button>
+            </div>
+            <div class="toolbar">
+              <div class="chips" id="userFilterChips">
+                <button class="chip active" data-uf="ALL">All</button>
+                <button class="chip" data-uf="ONLINE">Online</button>
+                <button class="chip" data-uf="ADMIN">Admins</button>
+                <button class="chip" data-uf="FCM">FCM Ready</button>
+                <button class="chip" data-uf="NO_FCM">No FCM</button>
+              </div>
+              <input id="userSearchInput" class="search-input" placeholder="Search username or email..." />
+            </div>
+            <div class="table-wrap" id="usersTable"></div>
+          </div>
 
-        renderTable(
-          "activeCallsTable",
-          ["Kind", "Type", "Status", "Caller", "Target", "Started"],
-          (data.activeCalls || []).map(c => [
-            escapeHtml(c.kind),
-            escapeHtml(c.callType),
-            `<span class="pill ${c.status === "ACTIVE" ? "ok" : "warn"}">${escapeHtml(c.status)}</span>`,
-            escapeHtml(c.caller),
-            escapeHtml(c.target),
-            formatTime(c.createdAt)
-          ]),
-          "No active or ringing calls"
-        );
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">Recent Conversations</h3>
+              <input id="convSearchInput" class="search-input" placeholder="Search conversation name..." />
+            </div>
+            <div class="table-wrap" id="conversationsTable"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 
-        renderTable(
-          "liveLocationsTable",
-          ["User", "Coordinates", "Label", "Expires", "Last Update"],
-          (data.activeLiveLocations || []).map(l => [
-            escapeHtml(l.username),
-            `<code>${Number(l.latitude).toFixed(5)}, ${Number(l.longitude).toFixed(5)}</code>`,
-            escapeHtml(l.label || "-"),
-            formatTime(l.expiresAt),
-            formatTime(l.lastUpdatedAt)
-          ]),
-          "No active live location sessions"
-        );
+  <!-- ═══ MODALS ═══════════════════════════════════════════════ -->
+  <div id="banModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Ban IP Address</h3>
+        <button class="btn btn-ghost btn-sm" data-close-modal>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="mBanIp">IP Address</label>
+          <input id="mBanIp" class="input" placeholder="e.g. 27.109.114.52" />
+        </div>
+        <div class="form-group">
+          <label for="mBanReason">Reason</label>
+          <input id="mBanReason" class="input" placeholder="e.g. Registration spam / Abuse" />
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label for="mBanDuration">Duration</label>
+          <select id="mBanDuration" class="input">
+            <option value="1">1 Hour</option>
+            <option value="24" selected>24 Hours</option>
+            <option value="168">7 Days</option>
+            <option value="">Permanent</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close-modal>Cancel</button>
+        <button class="btn btn-danger" id="confirmBanBtn">Confirm Ban</button>
+      </div>
+    </div>
+  </div>
 
-        renderTable(
-          "conversationsTable",
-          ["Name", "Type", "Status", "Background", "Last Message"],
-          (data.recentConversations || []).map(c => [
-            escapeHtml(c.name),
-            escapeHtml(c.type),
-            escapeHtml(c.status),
-            escapeHtml(c.backgroundTemplate || "-"),
-            formatTime(c.lastMessageAt)
-          ]),
-          "No conversations found"
-        );
+  <div id="purgeModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Purge Spam Bot Accounts</h3>
+        <button class="btn btn-ghost btn-sm" data-close-modal>✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 14px;color:var(--muted);font-size:13px;">
+          Deletes non-admin accounts ending with the selected reserved/disposable domain (accounts with chat history are safely skipped).
+        </p>
+        <div class="form-group" style="margin-bottom:0">
+          <label for="mPurgeDomain">Spam Domain</label>
+          <select id="mPurgeDomain" class="input">
+            <option value="example.com">@example.com</option>
+            <option value="test.com">@test.com</option>
+            <option value="mailinator.com">@mailinator.com</option>
+            <option value="tempmail.com">@tempmail.com</option>
+            <option value="yopmail.com">@yopmail.com</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close-modal>Cancel</button>
+        <button class="btn btn-danger" id="confirmPurgeBtn">Purge Accounts</button>
+      </div>
+    </div>
+  </div>
 
-        renderTable(
-          "usersTable",
-          ["Username", "Email", "Role", "Push Token", "Presence", "Joined"],
-          (data.recentUsers || []).map(u => [
-            escapeHtml(u.username),
-            escapeHtml(u.email),
-            `<span class="pill ${u.role === "ADMIN" ? "ok" : ""}">${escapeHtml(u.role)}</span>`,
-            u.hasFcmToken ? `<span class="pill ok">FCM</span>` : `<span class="pill warn">None</span>`,
-            u.online ? `<span class="pill ok">Online</span>` : `<span class="pill">Offline</span>`,
-            formatTime(u.createdAt)
-          ]),
-          "No users found"
-        );
-      } catch (err) {
-        console.error(err);
-      }
-    }
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="confirmTitle">Confirm Action</h3>
+        <button class="btn btn-ghost btn-sm" data-close-modal>✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmDesc" style="margin:0;color:var(--text-soft);font-size:13.5px;"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close-modal>Cancel</button>
+        <button class="btn btn-primary" id="confirmActionBtn">Confirm</button>
+      </div>
+    </div>
+  </div>
 
-    document.getElementById("loginForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      loginError.style.display = "none";
-      const email = document.getElementById("email").value.trim();
-      const password = document.getElementById("password").value;
-      try {
-        const res = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password })
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showLogin(err.message || "Invalid email or password.");
-          return;
-        }
-        const data = await res.json();
-        const token = data.accessToken || data.token;
-        if (!token) { showLogin("Login response did not include an access token."); return; }
-        localStorage.setItem(TOKEN_KEY, token);
-        showDashboard();
-      } catch (err) {
-        showLogin("Network error while signing in.");
-      }
-    });
+  <div id="toastStack" class="toast-stack"></div>
 
-    document.getElementById("banIpBtn").addEventListener("click", () => {
-      const ip = document.getElementById("banIpInput").value.trim();
-      const reason = document.getElementById("banReasonInput").value.trim();
-      const hoursVal = document.getElementById("banHoursInput").value.trim();
-      if (!ip) { alert("Enter an IP address"); return; }
-      banIp(ip, reason, hoursVal ? parseInt(hoursVal, 10) : null);
-      document.getElementById("banIpInput").value = "";
-      document.getElementById("banReasonInput").value = "";
-      document.getElementById("banHoursInput").value = "";
-    });
-
-    document.getElementById("purgeExampleBtn").addEventListener("click", async () => {
-      if (!confirm("Delete all non-admin @example.com spam accounts (that have no chat history)?")) return;
-      const res = await fetch("/api/soc/purge-spam-users", {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${getToken()}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ domain: "example.com" })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        showToast(`Purged ${data.deleted} @${data.domain} spam user(s) (skipped ${data.skipped})`);
-        loadOverview();
-      } else {
-        alert("Failed to purge spam users");
-      }
-    });
-
-    document.getElementById("refreshBtn").addEventListener("click", loadOverview);
-    document.getElementById("logoutBtn").addEventListener("click", () => {
-      localStorage.removeItem(TOKEN_KEY);
-      showLogin();
-    });
-
-    async function initGoogleSignIn() {
-      try {
-        const res = await fetch("/api/auth/oauth-config");
-        if (!res.ok) return;
-        const cfg = await res.json();
-        if (!cfg.googleClientId) return;
-        const waitForGsi = setInterval(() => {
-          if (window.google && window.google.accounts && window.google.accounts.id) {
-            clearInterval(waitForGsi);
-            window.google.accounts.id.initialize({
-              client_id: cfg.googleClientId,
-              callback: async (response) => {
-                loginError.style.display = "none";
-                try {
-                  const r = await fetch("/api/auth/login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ provider: "GOOGLE", idToken: response.credential })
-                  });
-                  if (!r.ok) {
-                    const err = await r.json().catch(() => ({}));
-                    showLogin(err.message || "Google sign-in failed.");
-                    return;
-                  }
-                  const data = await r.json();
-                  const token = data.accessToken || data.token;
-                  if (!token) { showLogin("Google sign-in returned no token."); return; }
-                  localStorage.setItem(TOKEN_KEY, token);
-                  showDashboard();
-                } catch (e) {
-                  showLogin("Network error during Google sign-in.");
-                }
-              }
-            });
-            document.getElementById("googleDivider").classList.remove("hidden");
-            const wrap = document.getElementById("googleBtnWrap");
-            wrap.classList.remove("hidden");
-            window.google.accounts.id.renderButton(wrap, { theme: "filled_black", size: "large", width: 360 });
-          }
-        }, 300);
-        setTimeout(() => clearInterval(waitForGsi), 10000);
-      } catch (_) {}
-    }
-
-    initGoogleSignIn();
-    if (getToken()) { showDashboard(); } else { showLogin(); }
-  </script>
+  <script type="module" src="/dashboard/js/app.js"></script>
 </body>
 </html>

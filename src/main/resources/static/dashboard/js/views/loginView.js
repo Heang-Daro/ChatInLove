@@ -1,0 +1,103 @@
+/**
+ * Admin Login view supporting local email/password and Google OAuth2 sign-in (SRP / DIP).
+ */
+export function createLoginView({ authService, onAuthenticated }) {
+  const viewEl = document.getElementById("loginView");
+  const errorEl = document.getElementById("loginError");
+  const formEl = document.getElementById("loginForm");
+  const emailEl = document.getElementById("email");
+  const passwordEl = document.getElementById("password");
+  const submitBtn = document.getElementById("loginSubmitBtn");
+  const togglePwdBtn = document.getElementById("togglePwdBtn");
+  const googleDivider = document.getElementById("googleDivider");
+  const googleBtnWrap = document.getElementById("googleBtnWrap");
+
+  function setError(message) {
+    if (!errorEl) return;
+    if (message) {
+      errorEl.textContent = message;
+      errorEl.style.display = "block";
+    } else {
+      errorEl.textContent = "";
+      errorEl.style.display = "none";
+    }
+  }
+
+  function show(message = "") {
+    viewEl?.classList.remove("hidden");
+    setError(message);
+  }
+
+  function hide() {
+    viewEl?.classList.add("hidden");
+    setError("");
+  }
+
+  async function initGoogleSignIn() {
+    try {
+      const cfg = await authService.getOAuthConfig();
+      if (!cfg?.googleClientId) return;
+
+      const waitForGsi = setInterval(() => {
+        if (window.google?.accounts?.id) {
+          clearInterval(waitForGsi);
+          window.google.accounts.id.initialize({
+            client_id: cfg.googleClientId,
+            callback: async (response) => {
+              setError("");
+              try {
+                await authService.loginWithGoogle(response.credential);
+                onAuthenticated?.();
+              } catch (err) {
+                show(err.message || "Google sign-in failed.");
+              }
+            }
+          });
+          googleDivider?.classList.remove("hidden");
+          if (googleBtnWrap) {
+            googleBtnWrap.classList.remove("hidden");
+            window.google.accounts.id.renderButton(googleBtnWrap, {
+              theme: "filled_black",
+              size: "large",
+              width: 356
+            });
+          }
+        }
+      }, 300);
+      setTimeout(() => clearInterval(waitForGsi), 10000);
+    } catch (_) {
+      // Google OAuth is optional; fall back silently to local email/password login
+    }
+  }
+
+  function mount() {
+    togglePwdBtn?.addEventListener("click", () => {
+      if (!passwordEl) return;
+      passwordEl.type = passwordEl.type === "password" ? "text" : "password";
+    });
+
+    formEl?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setError("");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Signing in...";
+      }
+      try {
+        await authService.loginWithPassword(emailEl.value.trim(), passwordEl.value);
+        onAuthenticated?.();
+      } catch (err) {
+        show(err.message || "Invalid email or password.");
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Sign In";
+        }
+      }
+    });
+
+    initGoogleSignIn();
+  }
+
+  return { mount, show, hide };
+}

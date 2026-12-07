@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChatInLove — Admin Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #131a2e;
+      --surface-2: #1a233d;
+      --border: #263253;
+      --text: #e6ecff;
+      --muted: #93a1c6;
+      --accent: #6366f1;
+      --accent-hover: #4f46e5;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 10px var(--ok);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #232f52; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .pill.ok { color: var(--ok); border-color: rgba(16,185,129,0.35); }
+    .pill.warn { color: var(--warn); border-color: rgba(245,158,11,0.35); }
+    .pill.danger { color: var(--danger); border-color: rgba(239,68,68,0.35); }
+
+    .login-wrap {
+      max-width: 400px;
+      margin: 80px auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+    }
+    .login-wrap h2 { margin: 0 0 6px; font-size: 20px; }
+    .login-wrap p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .error-msg {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      display: none;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 28px; font-weight: 700; margin-top: 6px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .card-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-header h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; background: rgba(255,255,255,0.02); }
+    tr:last-child td { border-bottom: none; }
+    .empty { padding: 20px; text-align: center; color: var(--muted); font-size: 13px; }
+    .hidden { display: none !important; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #c7d2fe; }
+  </style>
+</head>
+<body>
+
+  <!-- Login View -->
+  <div id="loginView" class="login-wrap hidden">
+    <h2>ChatInLove Dashboard</h2>
+    <p>Sign in with your account to view live server status, calls, locations, and users.</p>
+    <div id="loginError" class="error-msg"></div>
+    <form id="loginForm">
+      <div class="field">
+        <label for="email">Email</label>
+        <input id="email" type="email" required placeholder="you@example.com" />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" type="password" required placeholder="••••••••" />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%">Sign In</button>
+    </form>
+  </div>
+
+  <!-- Dashboard View -->
+  <div id="dashboardView" class="container hidden">
+    <div class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="healthDot"></span>
+        <div>
+          <h1>ChatInLove Backend Dashboard</h1>
+          <div class="subtitle" id="metaLine">Loading server metrics...</div>
+        </div>
+      </div>
+      <div class="actions">
+        <span class="pill" id="fcmPill">FCM: --</span>
+        <span class="pill" id="uptimePill">Uptime: --</span>
+        <button class="btn" id="refreshBtn">Refresh</button>
+        <button class="btn" id="logoutBtn">Sign Out</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">Total Users</div><div class="kpi-value" id="kpiTotalUsers">-</div></div>
+      <div class="kpi"><div class="kpi-label">Online Users</div><div class="kpi-value" id="kpiOnlineUsers">-</div></div>
+      <div class="kpi"><div class="kpi-label">Conversations</div><div class="kpi-value" id="kpiConversations">-</div></div>
+      <div class="kpi"><div class="kpi-label">Messages</div><div class="kpi-value" id="kpiMessages">-</div></div>
+      <div class="kpi"><div class="kpi-label">Active Calls</div><div class="kpi-value" id="kpiActiveCalls">-</div></div>
+      <div class="kpi"><div class="kpi-label">Live Locations</div><div class="kpi-value" id="kpiLiveLocations">-</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header"><h3>Online Users (WebSocket)</h3></div>
+        <div class="table-wrap" id="onlineUsersTable"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>Active Calls (Private & Group)</h3></div>
+        <div class="table-wrap" id="activeCallsTable"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3>Active Live Location Sharing</h3></div>
+      <div class="table-wrap" id="liveLocationsTable"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header"><h3>Recent Conversations</h3></div>
+        <div class="table-wrap" id="conversationsTable"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>Recent Users</h3></div>
+        <div class="table-wrap" id="usersTable"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = "chatinlove_dashboard_jwt";
+    let refreshTimer = null;
+
+    const loginView = document.getElementById("loginView");
+    const dashboardView = document.getElementById("dashboardView");
+    const loginError = document.getElementById("loginError");
+
+    function getToken() {
+      return localStorage.getItem(TOKEN_KEY);
+    }
+
+    function showLogin(msg) {
+      if (refreshTimer) clearInterval(refreshTimer);
+      dashboardView.classList.add("hidden");
+      loginView.classList.remove("hidden");
+      if (msg) {
+        loginError.textContent = msg;
+        loginError.style.display = "block";
+      } else {
+        loginError.style.display = "none";
+      }
+    }
+
+    function showDashboard() {
+      loginView.classList.add("hidden");
+      dashboardView.classList.remove("hidden");
+      loadOverview();
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(loadOverview, 10000);
+    }
+
+    function escapeHtml(val) {
+      if (val === null || val === undefined) return "";
+      return String(val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "-";
+      const d = new Date(iso);
+      return isNaN(d.getTime()) ? escapeHtml(iso) : d.toLocaleString();
+    }
+
+    function formatUptime(sec) {
+      if (sec == null) return "--";
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return `${h}h ${m}m ${s}s`;
+    }
+
+    function renderTable(elId, headers, rows, emptyText) {
+      const el = document.getElementById(elId);
+      if (!rows || rows.length === 0) {
+        el.innerHTML = `<div class="empty">${escapeHtml(emptyText)}</div>`;
+        return;
+      }
+      const thead = `<tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr>`;
+      const tbody = rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+      el.innerHTML = `<table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
+    }
+
+    async function loadOverview() {
+      const token = getToken();
+      if (!token) {
+        showLogin();
+        return;
+      }
+      try {
+        const res = await fetch("/api/dashboard/overview", {
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem(TOKEN_KEY);
+          showLogin("Session expired. Please sign in again.");
+          return;
+        }
+        if (!res.ok) throw new Error("Failed to load overview (" + res.status + ")");
+        const data = await res.json();
+
+        const stats = data.stats || {};
+        document.getElementById("kpiTotalUsers").textContent = stats.totalUsers ?? 0;
+        document.getElementById("kpiOnlineUsers").textContent = stats.onlineUsers ?? 0;
+        document.getElementById("kpiConversations").textContent = stats.totalConversations ?? 0;
+        document.getElementById("kpiMessages").textContent = stats.totalMessages ?? 0;
+        document.getElementById("kpiActiveCalls").textContent =
+          (stats.activePrivateCalls ?? 0) + (stats.activeGroupCalls ?? 0);
+        document.getElementById("kpiLiveLocations").textContent = stats.activeLiveLocations ?? 0;
+
+        const fcmPill = document.getElementById("fcmPill");
+        if (data.firebaseInitialized) {
+          fcmPill.textContent = "FCM: Ready";
+          fcmPill.className = "pill ok";
+        } else {
+          fcmPill.textContent = "FCM: Disabled";
+          fcmPill.className = "pill warn";
+        }
+
+        document.getElementById("uptimePill").textContent = "Uptime: " + formatUptime(data.uptimeSeconds);
+        const cu = data.currentUser || {};
+        document.getElementById("metaLine").textContent =
+          `Signed in as ${cu.username || cu.email || "User"} • Updated ${formatTime(data.serverTime)}`;
+
+        renderTable(
+          "onlineUsersTable",
+          ["Username", "Email", "Status"],
+          (data.onlineUsers || []).map(u => [
+            escapeHtml(u.username),
+            escapeHtml(u.email),
+            `<span class="pill ok">ONLINE</span>`
+          ]),
+          "No users currently connected via WebSocket"
+        );
+
+        renderTable(
+          "activeCallsTable",
+          ["Kind", "Type", "Status", "Caller", "Target", "Started"],
+          (data.activeCalls || []).map(c => [
+            escapeHtml(c.kind),
+            escapeHtml(c.callType),
+            `<span class="pill ${c.status === "ACTIVE" ? "ok" : "warn"}">${escapeHtml(c.status)}</span>`,
+            escapeHtml(c.caller),
+            escapeHtml(c.target),
+            formatTime(c.createdAt)
+          ]),
+          "No active or ringing calls"
+        );
+
+        renderTable(
+          "liveLocationsTable",
+          ["User", "Coordinates", "Label", "Expires", "Last Update"],
+          (data.activeLiveLocations || []).map(l => [
+            escapeHtml(l.username),
+            `<code>${Number(l.latitude).toFixed(5)}, ${Number(l.longitude).toFixed(5)}</code>`,
+            escapeHtml(l.label || "-"),
+            formatTime(l.expiresAt),
+            formatTime(l.lastUpdatedAt)
+          ]),
+          "No active live location sessions"
+        );
+
+        renderTable(
+          "conversationsTable",
+          ["Name", "Type", "Status", "Background", "Last Message"],
+          (data.recentConversations || []).map(c => [
+            escapeHtml(c.name),
+            escapeHtml(c.type),
+            escapeHtml(c.status),
+            escapeHtml(c.backgroundTemplate || "-"),
+            formatTime(c.lastMessageAt)
+          ]),
+          "No conversations found"
+        );
+
+        renderTable(
+          "usersTable",
+          ["Username", "Email", "Push Token", "Presence", "Joined"],
+          (data.recentUsers || []).map(u => [
+            escapeHtml(u.username),
+            escapeHtml(u.email),
+            u.hasFcmToken ? `<span class="pill ok">FCM</span>` : `<span class="pill warn">None</span>`,
+            u.online ? `<span class="pill ok">Online</span>` : `<span class="pill">Offline</span>`,
+            formatTime(u.createdAt)
+          ]),
+          "No users found"
+        );
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginError.style.display = "none";
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+        if (!res.ok) {
+          showLogin("Invalid email or password.");
+          return;
+        }
+        const data = await res.json();
+        const token = data.accessToken || data.token;
+        if (!token) {
+          showLogin("Login response did not include an access token.");
+          return;
+        }
+        localStorage.setItem(TOKEN_KEY, token);
+        showDashboard();
+      } catch (err) {
+        showLogin("Network error while signing in.");
+      }
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", loadOverview);
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      localStorage.removeItem(TOKEN_KEY);
+      showLogin();
+    });
+
+    if (getToken()) {
+      showDashboard();
+    } else {
+      showLogin();
+    }
+  </script>
+</body>
+</html>

@@ -38,6 +38,18 @@ public class AuthController {
     private final JwtService jwtService;
     private final ProfileMediaService profileMediaService;
 
+    @org.springframework.beans.factory.annotation.Value("${app.oauth2.google.client-id:}")
+    private String googleClientIds;
+
+    @GetMapping("/oauth-config")
+    public ResponseEntity<java.util.Map<String, String>> getOAuthConfig() {
+        String firstClientId = "";
+        if (googleClientIds != null && !googleClientIds.isBlank()) {
+            firstClientId = googleClientIds.split(",")[0].trim();
+        }
+        return ResponseEntity.ok(java.util.Map.of("googleClientId", firstClientId));
+    }
+
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));

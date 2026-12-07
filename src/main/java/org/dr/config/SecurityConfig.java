@@ -3,6 +3,7 @@ package org.dr.config;
 import lombok.RequiredArgsConstructor;
 import org.dr.util.JwtFilter;
 import org.dr.util.SecurityRateLimitFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -30,6 +31,14 @@ public class SecurityConfig {
     }
 
     @Bean
+    public FilterRegistrationBean<SecurityRateLimitFilter> disableRateLimitAutoRegistration(
+            SecurityRateLimitFilter filter) {
+        FilterRegistrationBean<SecurityRateLimitFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
+    }
+
+    @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
         return config.getAuthenticationManager();
     }
@@ -46,7 +55,7 @@ public class SecurityConfig {
             )
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico").permitAll()
+                .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico", "/api/auth/oauth-config").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/google").permitAll()
                 .requestMatchers("/error", "/ws/**", "/chat", "/uploads/**").permitAll()
                 .requestMatchers("/storage/v1/object/public/**").permitAll()

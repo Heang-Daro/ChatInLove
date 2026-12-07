@@ -70,6 +70,9 @@ public class SocSecurityService {
     @Value("${app.security.blocked-email-domains:}")
     private String extraBlockedEmailDomains;
 
+    @Value("${app.security.whitelist-ips:}")
+    private String whitelistIpsConfig;
+
     // ip -> expiresAt (PERMANENT_BAN means no expiry)
     private final Map<String, Instant> blockedIpCache = new ConcurrentHashMap<>();
     // key -> timestamps (epoch millis)
@@ -80,6 +83,8 @@ public class SocSecurityService {
     private final Map<String, Deque<Long>> failedLoginByEmail = new ConcurrentHashMap<>();
     // ip -> failed login timestamps (epoch millis)
     private final Map<String, Deque<Long>> failedLoginByIp = new ConcurrentHashMap<>();
+    // ip -> distinct emails failed (credential stuffing detection)
+    private final Map<String, Set<String>> failedEmailsByIp = new ConcurrentHashMap<>();
 
     @PostConstruct
     void initBlocklistCache() {
@@ -113,8 +118,17 @@ public class SocSecurityService {
 
     // ── IP Blocklist ───────────────────────────────────────────────────────────
 
+    public boolean isIpWhitelisted(String ip) {
+        if (ip == null || ip.isBlank() || whitelistIpsConfig == null || whitelistIpsConfig.isBlank()) return false;
+        String trimmed = ip.trim();
+        return Arrays.stream(whitelistIpsConfig.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .anyMatch(trimmed::equals);
+    }
+
     public boolean isIpBlocked(String ip) {
-        if (ip == null || ip.isBlank() || "unknown".equals(ip)) return false;
+        if (ip == null || ip.isBlank() || "unknown".equals(ip) || isIpWhitelisted(ip)) return false;
         Instant expiresAt = blockedIpCache.get(ip);
         if (expiresAt == null) return false;
         if (expiresAt.isBefore(Instant.now())) {
@@ -126,10 +140,21 @@ public class SocSecurityService {
 
     public BlockedIp banIp(String ipAddress, String reason, String blockedBy, Integer durationHours) {
         String ip = ipAddress.trim();
+        if ("SOC_AUTO".equals(blockedBy) && isIpWhitelisted(ip)) {
+            log.info("[SOC] Skipping auto-ban for whitelisted IP {}", ip);
+            return null;
+        }
         Instant now = Instant.now();
         Instant expiresAt = (durationHours != null && durationHours > 0)
                 ? now.plus(durationHours, ChronoUnit.HOURS)
                 : null;
+
+        // Populate in-memory cache immediately BEFORE DB write to drop concurrent flood threads instantly
+        Instant prev = blockedIpCache.put(ip, expiresAt != null ? expiresAt : PERMANENT_BAN);
+        if ("SOC_AUTO".equals(blockedBy) && prev != null && prev.isAfter(now)) {
+            // Already banned in memory by another concurrent thread; skip duplicate DB write/log spam
+            return blockedIpRepository.findByIpAddress(ip).orElse(null);
+        }
 
         BlockedIp entity = requiresNewTx().execute(status -> {
             BlockedIp b = blockedIpRepository.findByIpAddress(ip).orElseGet(() ->
@@ -147,7 +172,6 @@ public class SocSecurityService {
             return b;
         });
 
-        blockedIpCache.put(ip, expiresAt != null ? expiresAt : PERMANENT_BAN);
         log.warn("[SOC] IP {} banned by {} — reason={}", ip, entity.getBlockedBy(), entity.getReason());
         return entity;
     }
@@ -215,18 +239,18 @@ public class SocSecurityService {
         if (normalizedEmail == null || normalizedEmail.isBlank()) return false;
         Deque<Long> deque = failedLoginByEmail.get(normalizedEmail);
         if (deque == null) return false;
-        long cutoff = System.currentTimeMillis() - (15 * 60_000L);
+        long cutoff = System.currentTimeMillis() - (10 * 60_000L);
         synchronized (deque) {
             while (!deque.isEmpty() && deque.peekFirst() < cutoff) {
                 deque.pollFirst();
             }
-            return deque.size() >= 5;
+            return deque.size() >= 8;
         }
     }
 
     public void recordFailedLogin(String normalizedEmail, String ip, String userAgent) {
         long now = System.currentTimeMillis();
-        long cutoff = now - (15 * 60_000L);
+        long cutoff = now - (10 * 60_000L);
 
         int emailFailures = 0;
         if (normalizedEmail != null && !normalizedEmail.isBlank()) {
@@ -239,6 +263,7 @@ public class SocSecurityService {
         }
 
         int ipFailures = 0;
+        int distinctEmails = 0;
         if (ip != null && !ip.isBlank() && !"unknown".equals(ip)) {
             Deque<Long> ipDeque = failedLoginByIp.computeIfAbsent(ip, k -> new ConcurrentLinkedDeque<>());
             synchronized (ipDeque) {
@@ -246,21 +271,27 @@ public class SocSecurityService {
                 ipDeque.addLast(now);
                 ipFailures = ipDeque.size();
             }
+            if (normalizedEmail != null && !normalizedEmail.isBlank()) {
+                Set<String> emails = failedEmailsByIp.computeIfAbsent(ip, k -> ConcurrentHashMap.newKeySet());
+                emails.add(normalizedEmail);
+                distinctEmails = emails.size();
+            }
         }
 
-        if (emailFailures >= 5) {
+        if (emailFailures >= 8) {
             recordEventSafe("AUTH_BRUTE_FORCE", SecuritySeverity.HIGH, ip, null, normalizedEmail,
                     "/api/auth/login", userAgent,
-                    "Account locked for 15m after " + emailFailures + " failed login attempts");
+                    "Account locked for 10m after " + emailFailures + " failed login attempts");
         } else {
             recordEventSafe("LOGIN_FAILED", SecuritySeverity.LOW, ip, null, normalizedEmail,
                     "/api/auth/login", userAgent,
                     "Failed login attempt #" + emailFailures);
         }
 
-        if (ipFailures >= 15) {
+        // Only auto-ban IP on credential stuffing (many failures across 3+ distinct accounts)
+        if (ipFailures >= 25 && distinctEmails >= 3) {
             try {
-                banIp(ip, "Auto-banned after " + ipFailures + " failed login attempts in 15m", "SOC_AUTO", 1);
+                banIp(ip, "Auto-banned after " + ipFailures + " failed logins across " + distinctEmails + " accounts", "SOC_AUTO", 1);
             } catch (Exception e) {
                 log.warn("[SOC] Auto-ban on brute-force failed for {}: {}", ip, e.getMessage());
             }
@@ -514,6 +545,7 @@ public class SocSecurityService {
         pruneMap(violationWindows, cutoff);
         pruneMap(failedLoginByEmail, cutoff);
         pruneMap(failedLoginByIp, cutoff);
+        failedEmailsByIp.keySet().retainAll(failedLoginByIp.keySet());
         Instant now = Instant.now();
         blockedIpCache.entrySet().removeIf(e -> e.getValue().isBefore(now));
     }

@@ -59,7 +59,7 @@ public class SecurityRateLimitFilter extends OncePerRequestFilter {
         } else if ("POST".equalsIgnoreCase(method)
                 && ("/api/auth/login".equals(path) || "/api/auth/google".equals(path))) {
             if (!socSecurityService.allowRequest("login", ip, path, userAgent,
-                    15, 300L, "AUTH_RATE_LIMIT_EXCEEDED", 20, 1)) {
+                    60, 300L, "AUTH_RATE_LIMIT_EXCEEDED", 40, 1)) {
                 writeJsonError(response, 429, "TOO_MANY_REQUESTS",
                         "Too many login attempts. Please try again later.", 300);
                 return;

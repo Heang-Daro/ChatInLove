@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChatInLove — Admin & SOC Dashboard</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       --bg: #0b1020;
@@ -211,6 +212,8 @@
       </div>
       <button type="submit" class="btn btn-primary" style="width:100%">Sign In</button>
     </form>
+    <div id="googleDivider" class="hidden" style="text-align:center;margin:16px 0 12px;color:var(--muted);font-size:12px;">— or —</div>
+    <div id="googleBtnWrap" class="hidden" style="display:flex;justify-content:center;"></div>
   </div>
 
   <!-- Dashboard View -->
@@ -625,6 +628,51 @@
       showLogin();
     });
 
+    async function initGoogleSignIn() {
+      try {
+        const res = await fetch("/api/auth/oauth-config");
+        if (!res.ok) return;
+        const cfg = await res.json();
+        if (!cfg.googleClientId) return;
+        const waitForGsi = setInterval(() => {
+          if (window.google && window.google.accounts && window.google.accounts.id) {
+            clearInterval(waitForGsi);
+            window.google.accounts.id.initialize({
+              client_id: cfg.googleClientId,
+              callback: async (response) => {
+                loginError.style.display = "none";
+                try {
+                  const r = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ provider: "GOOGLE", idToken: response.credential })
+                  });
+                  if (!r.ok) {
+                    const err = await r.json().catch(() => ({}));
+                    showLogin(err.message || "Google sign-in failed.");
+                    return;
+                  }
+                  const data = await r.json();
+                  const token = data.accessToken || data.token;
+                  if (!token) { showLogin("Google sign-in returned no token."); return; }
+                  localStorage.setItem(TOKEN_KEY, token);
+                  showDashboard();
+                } catch (e) {
+                  showLogin("Network error during Google sign-in.");
+                }
+              }
+            });
+            document.getElementById("googleDivider").classList.remove("hidden");
+            const wrap = document.getElementById("googleBtnWrap");
+            wrap.classList.remove("hidden");
+            window.google.accounts.id.renderButton(wrap, { theme: "filled_black", size: "large", width: 360 });
+          }
+        }, 300);
+        setTimeout(() => clearInterval(waitForGsi), 10000);
+      } catch (_) {}
+    }
+
+    initGoogleSignIn();
     if (getToken()) { showDashboard(); } else { showLogin(); }
   </script>
 </body>

@@ -64,7 +64,6 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
         }
 
         if (socSecurityService.isLoginAccountLocked(normalizedEmail)) {
-            socSecurityService.recordFailedLogin(normalizedEmail, ip, ua);
             throw new InvalidCredentialsException("Too many failed login attempts. Please try again later.");
         }
 

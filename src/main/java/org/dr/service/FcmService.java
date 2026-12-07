@@ -2,27 +2,155 @@ package org.dr.service;
 
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.AndroidConfig;
+import com.google.firebase.messaging.AndroidNotification;
 import com.google.firebase.messaging.ApnsConfig;
 import com.google.firebase.messaging.Aps;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
+import com.google.firebase.messaging.Notification;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.repository.DeviceSessionRepository;
+import org.dr.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Firebase Cloud Messaging service for real-time high-priority push notifications.
- * Sends data-only messages (no notification block) with AndroidConfig.Priority.HIGH and ttl = 45s
- * so devices wake up reliably when the app is backgrounded or killed.
+ * Sends data-only messages (no notification block) for calls and high-priority message pushes
+ * on channel {@code chat_messages_channel} across all active device tokens for a user.
  */
 @Service
 @Slf4j
 public class FcmService {
 
     private static final long CALL_TTL_MILLIS = 45_000L;
+    private static final String CHAT_MESSAGES_CHANNEL = "chat_messages_channel";
+
+    @Autowired(required = false)
+    private DeviceSessionRepository deviceSessionRepository;
+
+    @Autowired(required = false)
+    private UserRepository userRepository;
+
+    public List<String> resolveFcmTokensForUser(String userId) {
+        if (userId == null || userId.isBlank()) return List.of();
+        Set<String> tokens = new LinkedHashSet<>();
+
+        if (deviceSessionRepository != null) {
+            try {
+                tokens.addAll(deviceSessionRepository.findActiveFcmTokensByUserId(userId, Instant.now()));
+            } catch (Exception e) {
+                log.debug("[FCM] Could not query device_sessions tokens for user={}: {}", userId, e.getMessage());
+            }
+        }
+        if (userRepository != null) {
+            userRepository.findById(userId).ifPresent(u -> {
+                if (u.getFcmToken() != null && !u.getFcmToken().isBlank()) {
+                    tokens.add(u.getFcmToken().trim());
+                }
+            });
+        }
+        return new ArrayList<>(tokens);
+    }
+
+    /**
+     * Send a data-only high-priority incoming call push to all active tokens of {@code targetUserId}.
+     */
+    public void sendIncomingCallToUser(String targetUserId,
+                                       String type,
+                                       String callerId,
+                                       String callerName,
+                                       String callSessionId,
+                                       String conversationId,
+                                       String callType,
+                                       boolean isGroup,
+                                       String groupName,
+                                       String sdpJson,
+                                       String avatar) {
+        List<String> tokens = resolveFcmTokensForUser(targetUserId);
+        log.info("[FCM] Preparing {} push for user={} (tokens={})", type, targetUserId, tokens.size());
+        if (tokens.isEmpty()) {
+            log.info("[FCM] Skipping {} push for user={} (0 registered tokens)", type, targetUserId);
+            return;
+        }
+        for (String token : tokens) {
+            sendIncomingCallPush(token, type, callerId, callerName, callSessionId,
+                    conversationId, callType, isGroup, groupName, sdpJson, avatar);
+        }
+    }
+
+    /**
+     * Send a data-only high-priority cancellation push ({@code CALL_CANCELLED} or {@code CALL_ENDED})
+     * to all active tokens of {@code targetUserId}.
+     */
+    public void sendCallCancelToUser(String targetUserId,
+                                     String type,
+                                     String callSessionId,
+                                     String conversationId,
+                                     String fromUserId,
+                                     String reason) {
+        List<String> tokens = resolveFcmTokensForUser(targetUserId);
+        log.info("[FCM] Preparing {} push for user={} (tokens={})", type, targetUserId, tokens.size());
+        if (tokens.isEmpty()) {
+            log.info("[FCM] Skipping {} push for user={} (0 registered tokens)", type, targetUserId);
+            return;
+        }
+        for (String token : tokens) {
+            sendCallCancelPush(token, type, callSessionId, conversationId, fromUserId, reason);
+        }
+    }
+
+    /**
+     * Send a HIGH-priority NEW_MESSAGE FCM push to all active tokens of {@code recipientUserId}.
+     */
+    public void sendNewMessageToUser(String recipientUserId,
+                                     String conversationId,
+                                     String messageId,
+                                     String senderId,
+                                     String senderName,
+                                     String chatName,
+                                     boolean isEncrypted,
+                                     String content) {
+        List<String> tokens = resolveFcmTokensForUser(recipientUserId);
+        log.info("[FCM] Preparing NEW_MESSAGE push for user={} conv={} (tokens={})",
+                recipientUserId, conversationId, tokens.size());
+        if (tokens.isEmpty()) {
+            log.info("[FCM] Skipping NEW_MESSAGE push for user={} (0 registered tokens)", recipientUserId);
+            return;
+        }
+
+        String preview = isEncrypted
+                ? "Encrypted message"
+                : buildMessagePreview(content);
+
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "NEW_MESSAGE");
+        data.put("conversationId", conversationId != null ? conversationId : "");
+        data.put("messageId", messageId != null ? messageId : "");
+        data.put("senderId", senderId != null ? senderId : "");
+        data.put("senderName", (senderName != null && !senderName.isBlank()) ? senderName : "Someone");
+        data.put("chatName", (chatName != null && !chatName.isBlank()) ? chatName : (senderName != null ? senderName : "Chat"));
+        data.put("isEncrypted", String.valueOf(isEncrypted));
+        data.put("body", preview);
+        data.put("preview", preview);
+
+        String title = (chatName != null && !chatName.isBlank() && !chatName.equals(senderName))
+                ? senderName + " in " + chatName
+                : (senderName != null && !senderName.isBlank() ? senderName : "New message");
+
+        for (String token : tokens) {
+            sendChatMessagePush(token, title, preview, data);
+        }
+    }
 
     /**
      * Legacy helper kept for backwards compatibility; delegates to the full incoming call push.
@@ -93,7 +221,7 @@ public class FcmService {
     }
 
     /**
-     * Send a data-only, high-priority cancellation push ({@code CANCEL_RINGING} or {@code CALL_ENDED})
+     * Send a data-only, high-priority cancellation push ({@code CALL_CANCELLED}, {@code CANCEL_RINGING}, or {@code CALL_ENDED})
      * so an offline/killed callee's CallKit UI dismisses immediately when the caller hangs up.
      */
     public void sendCallCancelPush(String fcmToken,
@@ -124,7 +252,8 @@ public class FcmService {
     public void sendHighPriorityDataPush(String fcmToken, Map<String, String> data) {
         if (fcmToken == null || fcmToken.isBlank()) return;
         if (FirebaseApp.getApps().isEmpty()) {
-            log.debug("[FCM] FirebaseApp is not initialized — skipping push");
+            log.warn("[FCM] FirebaseApp is NOT initialized — dropping {} push (token={})",
+                    data.get("type"), maskToken(fcmToken));
             return;
         }
 
@@ -146,13 +275,65 @@ public class FcmService {
                     .build();
 
             String response = FirebaseMessaging.getInstance().send(msg);
-            log.info("[FCM] High-priority data push ({}) sent → messageId={}", data.get("type"), response);
+            log.info("[FCM] High-priority data push ({}) sent to token={} → messageId={}",
+                    data.get("type"), maskToken(fcmToken), response);
         } catch (FirebaseMessagingException e) {
-            log.warn("[FCM] Failed to send push ({}): {}", data.get("type"), e.getMessage());
+            log.error("[FCM] Failed high-priority data push ({}) to token={}: errorCode={} message={}",
+                    data.get("type"), maskToken(fcmToken), e.getMessagingErrorCode(), e.getMessage());
+        }
+    }
+
+    protected void sendChatMessagePush(String fcmToken, String title, String body, Map<String, String> data) {
+        if (fcmToken == null || fcmToken.isBlank()) return;
+        if (FirebaseApp.getApps().isEmpty()) {
+            log.warn("[FCM] FirebaseApp is NOT initialized — dropping NEW_MESSAGE push (token={})",
+                    maskToken(fcmToken));
+            return;
+        }
+
+        try {
+            Message msg = Message.builder()
+                    .setToken(fcmToken)
+                    .setNotification(Notification.builder()
+                            .setTitle(title)
+                            .setBody(body)
+                            .build())
+                    .putAllData(data)
+                    .setAndroidConfig(AndroidConfig.builder()
+                            .setPriority(AndroidConfig.Priority.HIGH)
+                            .setNotification(AndroidNotification.builder()
+                                    .setChannelId(CHAT_MESSAGES_CHANNEL)
+                                    .build())
+                            .build())
+                    .setApnsConfig(ApnsConfig.builder()
+                            .putHeader("apns-priority", "10")
+                            .setAps(Aps.builder()
+                                    .setSound("default")
+                                    .build())
+                            .build())
+                    .build();
+
+            String response = FirebaseMessaging.getInstance().send(msg);
+            log.info("[FCM] NEW_MESSAGE push sent to token={} → messageId={}",
+                    maskToken(fcmToken), response);
+        } catch (FirebaseMessagingException e) {
+            log.error("[FCM] Failed NEW_MESSAGE push to token={}: errorCode={} message={}",
+                    maskToken(fcmToken), e.getMessagingErrorCode(), e.getMessage());
         }
     }
 
     public void sendDataPush(String fcmToken, Map<String, String> data) {
         sendHighPriorityDataPush(fcmToken, data);
+    }
+
+    private String buildMessagePreview(String content) {
+        if (content == null || content.isBlank()) return "Sent a message";
+        String trimmed = content.trim();
+        return trimmed.length() > 180 ? trimmed.substring(0, 177) + "..." : trimmed;
+    }
+
+    private String maskToken(String token) {
+        if (token == null || token.length() <= 12) return "***";
+        return token.substring(0, 8) + "..." + token.substring(token.length() - 4);
     }
 }

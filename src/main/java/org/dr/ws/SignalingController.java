@@ -7,6 +7,7 @@ import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.response.*;
 import org.dr.model.CallSession;
 import org.dr.model.GroupCallSession;
+import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.MessageType;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.UserRepository;
@@ -285,11 +286,8 @@ public class SignalingController {
         // Also send data-only FCM push if peer is offline/killed so CallKit dismisses
         if (!presenceService.isOnline(peerId)) {
             String convId = payload.getOrDefault("conversationId", "").toString();
-            userRepository.findById(peerId).ifPresent(peer -> {
-                if (peer.getFcmToken() != null && !peer.getFcmToken().isBlank()) {
-                    fcmService.sendCallCancelPush(peer.getFcmToken(), "CALL_ENDED", s.getId(), convId, userId, "NORMAL");
-                }
-            });
+            String cancelType = s.getAnsweredAt() == null ? "CALL_CANCELLED" : "CALL_ENDED";
+            fcmService.sendCallCancelToUser(peerId, cancelType, s.getId(), convId, userId, "NORMAL");
         }
     }
 
@@ -570,25 +568,20 @@ public class SignalingController {
                                         String conversationId,
                                         String callType,
                                         String sdpJson) {
-        userRepository.findById(receiverId).ifPresent(receiver -> {
-            String fcmToken = receiver.getFcmToken();
-            if (fcmToken != null && !fcmToken.isBlank()) {
-                log.info("[Signal] Sending high-priority data-only FCM call push to offline receiver {}", receiverId);
-                fcmService.sendIncomingCallPush(
-                        fcmToken,
-                        "INCOMING_CALL",
-                        callerId,
-                        callerName,
-                        callSessionId,
-                        conversationId,
-                        callType,
-                        false,
-                        null,
-                        sdpJson,
-                        callerAvatar
-                );
-            }
-        });
+        log.info("[Signal] Triggering high-priority data-only FCM call push to offline receiver {}", receiverId);
+        fcmService.sendIncomingCallToUser(
+                receiverId,
+                "INCOMING_CALL",
+                callerId,
+                callerName,
+                callSessionId,
+                conversationId,
+                callType,
+                false,
+                null,
+                sdpJson,
+                callerAvatar
+        );
     }
 
     private void sendGroupCallFcmPush(String conversationId,
@@ -609,23 +602,20 @@ public class SignalingController {
             if (memberId.equals(callerId)) continue;
             if (presenceService.isOnline(memberId)) continue;
 
-            String fcmToken = member.getUser().getFcmToken();
-            if (fcmToken != null && !fcmToken.isBlank()) {
-                log.info("[Signal] Sending high-priority data-only FCM group call push to offline member {}", memberId);
-                fcmService.sendIncomingCallPush(
-                        fcmToken,
-                        "GROUP_CALL_STARTED",
-                        callerId,
-                        callerName,
-                        callSessionId,
-                        conversationId,
-                        callType,
-                        true,
-                        groupName,
-                        null,
-                        callerAvatar
-                );
-            }
+            log.info("[Signal] Triggering high-priority data-only FCM group call push to offline member {}", memberId);
+            fcmService.sendIncomingCallToUser(
+                    memberId,
+                    "GROUP_CALL_STARTED",
+                    callerId,
+                    callerName,
+                    callSessionId,
+                    conversationId,
+                    callType,
+                    true,
+                    groupName,
+                    null,
+                    callerAvatar
+            );
         }
     }
 

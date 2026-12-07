@@ -17,14 +17,15 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 
 /**
  * Initializes the Firebase Admin SDK ({@link FirebaseApp}) securely on startup.
  *
  * Credential resolution order:
- * 1. {@code FIREBASE_CREDENTIALS_JSON} env var / {@code app.firebase.credentials-json} property
+ * 1. {@code FIREBASE_SERVICE_ACCOUNT} or {@code FIREBASE_CREDENTIALS_JSON} env var / {@code app.firebase.credentials-json}
  * 2. {@code GOOGLE_APPLICATION_CREDENTIALS} env var (file path)
- * 3. Render Secret File {@code /etc/secrets/serviceAccountKey.json}
+ * 3. Render Secret File {@code /etc/secrets/serviceAccountKey.json} or {@code /etc/secrets/firebase-service-account.json}
  * 4. Local fallback {@code app.firebase.key} (default: {@code classpath:firebase-service-account.json}, gitignored)
  */
 @Configuration
@@ -32,6 +33,7 @@ import java.nio.file.Path;
 public class FirebaseConfig {
 
     private static final String RENDER_SECRET_PATH = "/etc/secrets/serviceAccountKey.json";
+    private static final String RENDER_SECRET_ALT_PATH = "/etc/secrets/firebase-service-account.json";
 
     @Value("${app.firebase.credentials-json:}")
     private String credentialsJson;
@@ -54,9 +56,10 @@ public class FirebaseConfig {
 
         try (InputStream credentialsStream = resolveCredentialsStream()) {
             if (credentialsStream == null) {
-                log.warn("[Firebase] No Firebase credentials found (checked FIREBASE_CREDENTIALS_JSON, "
-                        + "GOOGLE_APPLICATION_CREDENTIALS, {}, and {}). FCM push notifications will be disabled.",
-                        RENDER_SECRET_PATH, firebaseKeyLocation);
+                log.error("[Firebase] No Firebase credentials found (checked FIREBASE_SERVICE_ACCOUNT, "
+                        + "FIREBASE_CREDENTIALS_JSON, GOOGLE_APPLICATION_CREDENTIALS, {}, {}, and {}). "
+                        + "FCM push notifications are DISABLED.",
+                        RENDER_SECRET_PATH, RENDER_SECRET_ALT_PATH, firebaseKeyLocation);
                 return;
             }
 
@@ -70,20 +73,27 @@ public class FirebaseConfig {
                 builder.setStorageBucket(storageBucket.trim());
             }
 
-            FirebaseApp.initializeApp(builder.build());
-            log.info("[Firebase] FirebaseApp initialized successfully");
+            FirebaseApp app = FirebaseApp.initializeApp(builder.build());
+            log.info("[Firebase] FirebaseApp initialized successfully (name={}, projectId={})",
+                    app.getName(), app.getOptions().getProjectId());
         } catch (Exception e) {
-            log.warn("[Firebase] Failed to initialize FirebaseApp: {}. FCM push notifications will be disabled.",
-                    e.getMessage());
+            log.error("[Firebase] Failed to initialize FirebaseApp: {}. FCM push notifications are DISABLED.",
+                    e.getMessage(), e);
         }
     }
 
     private InputStream resolveCredentialsStream() throws IOException {
+        String envServiceAccount = System.getenv("FIREBASE_SERVICE_ACCOUNT");
+        if (envServiceAccount != null && !envServiceAccount.isBlank()) {
+            log.info("[Firebase] Loading credentials from FIREBASE_SERVICE_ACCOUNT env var");
+            return toJsonStream(envServiceAccount);
+        }
+
         String envJson = System.getenv("FIREBASE_CREDENTIALS_JSON");
         String json = (envJson != null && !envJson.isBlank()) ? envJson : credentialsJson;
         if (json != null && !json.isBlank()) {
             log.info("[Firebase] Loading credentials from FIREBASE_CREDENTIALS_JSON");
-            return new ByteArrayInputStream(json.trim().getBytes(StandardCharsets.UTF_8));
+            return toJsonStream(json);
         }
 
         String googleAppCreds = System.getenv("GOOGLE_APPLICATION_CREDENTIALS");
@@ -95,10 +105,12 @@ public class FirebaseConfig {
             }
         }
 
-        Path renderSecret = Path.of(RENDER_SECRET_PATH);
-        if (Files.isRegularFile(renderSecret)) {
-            log.info("[Firebase] Loading credentials from Render secret file ({})", RENDER_SECRET_PATH);
-            return Files.newInputStream(renderSecret);
+        for (String secretPath : new String[]{RENDER_SECRET_PATH, RENDER_SECRET_ALT_PATH}) {
+            Path renderSecret = Path.of(secretPath);
+            if (Files.isRegularFile(renderSecret)) {
+                log.info("[Firebase] Loading credentials from Render secret file ({})", secretPath);
+                return Files.newInputStream(renderSecret);
+            }
         }
 
         if (firebaseKeyLocation != null && !firebaseKeyLocation.isBlank()) {
@@ -110,6 +122,19 @@ public class FirebaseConfig {
         }
 
         return null;
+    }
+
+    private InputStream toJsonStream(String raw) {
+        String trimmed = raw.trim();
+        if (!trimmed.startsWith("{")) {
+            try {
+                byte[] decoded = Base64.getDecoder().decode(trimmed);
+                return new ByteArrayInputStream(decoded);
+            } catch (IllegalArgumentException ignored) {
+                // Fall through and let GoogleCredentials report parse error if invalid
+            }
+        }
+        return new ByteArrayInputStream(trimmed.getBytes(StandardCharsets.UTF_8));
     }
 
     private Resource resolveResource(String location) {

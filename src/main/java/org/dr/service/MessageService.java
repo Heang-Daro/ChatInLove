@@ -39,6 +39,8 @@ public class MessageService {
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final StorageUrlService storageUrlService;
+    private final PresenceService presenceService;
+    private final FcmService fcmService;
 
     @Transactional
     public MessageResponse sendMessage(String conversationId, String senderId, SendMessageRequest request) {
@@ -87,10 +89,30 @@ public class MessageService {
         messagingTemplate.convertAndSend("/topic/conversations/" + conversationId, response);
         for (var member : members) {
             if (member.getLeftAt() == null && member.getUser() != null) {
+                String memberId = member.getUser().getId();
                 try {
-                    messagingTemplate.convertAndSendToUser(member.getUser().getId(), "/queue/private", response);
+                    messagingTemplate.convertAndSendToUser(memberId, "/queue/private", response);
                 } catch (Exception e) {
-                    log.warn("Could not notify user {}: {}", member.getUser().getId(), e.getMessage());
+                    log.warn("Could not notify user {}: {}", memberId, e.getMessage());
+                }
+                if (!memberId.equals(senderId)
+                        && !presenceService.isOnline(memberId)
+                        && msgType != MessageType.CALL
+                        && msgType != MessageType.SYSTEM
+                        && msgType != MessageType.LIVE_LOCATION) {
+                    String chatName = conversation.getType() == ConversationType.GROUP && conversation.getName() != null
+                            ? conversation.getName()
+                            : sender.getUsername();
+                    fcmService.sendNewMessageToUser(
+                            memberId,
+                            conversationId,
+                            message.getId(),
+                            senderId,
+                            sender.getUsername(),
+                            chatName,
+                            encrypted,
+                            storedContent
+                    );
                 }
             }
         }

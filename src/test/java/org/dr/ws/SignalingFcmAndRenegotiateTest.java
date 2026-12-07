@@ -208,7 +208,7 @@ class SignalingFcmAndRenegotiateTest {
         assertThat(recordingFcmService.pushes).hasSize(1);
         assertThat(recordingFcmService.pushes.get(0).token()).isEqualTo("fcm-bob-123");
         assertThat(recordingFcmService.pushes.get(0).data())
-                .containsEntry("type", "CALL_ENDED")
+                .containsEntry("type", "CALL_CANCELLED")
                 .containsEntry("callSessionId", sessionId)
                 .containsEntry("callId", sessionId)
                 .containsEntry("conversationId", "conv-cancel")
@@ -243,6 +243,7 @@ class SignalingFcmAndRenegotiateTest {
     void pushTokenEndpointSavesFcmAndVoipTokens() {
         ResponseEntity<Void> response = publicUserController.updateFcmToken(
                 caller,
+                null,
                 Map.of("fcmToken", " fcm-tok ", "voipToken", " voip-tok ")
         );
 

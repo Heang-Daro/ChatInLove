@@ -5,10 +5,13 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.dr.dto.response.UserPresenceResponse;
 import org.dr.dto.response.UserResponse;
 import org.dr.model.User;
 import org.dr.repository.UserRepository;
+import org.dr.service.DeviceSessionService;
+import org.dr.service.JwtService;
 import org.dr.service.PresenceService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,6 +25,8 @@ public class PublicUserController {
 
     private final UserRepository repository;
     private final PresenceService presenceService;
+    private final DeviceSessionService deviceSessionService;
+    private final JwtService jwtService;
 
     @GetMapping({"/search", "/search/{username}"})
     public ResponseEntity<List<UserResponse>> findUserByUsername(
@@ -64,23 +69,28 @@ public class PublicUserController {
     @PostMapping({"/fcm-token", "/push-tokens"})
     public ResponseEntity<Void> updateFcmToken(
             @org.springframework.security.core.annotation.AuthenticationPrincipal User principal,
+            HttpServletRequest request,
             @RequestBody(required = false) java.util.Map<String, String> body) {
         if (principal == null) return ResponseEntity.status(401).build();
         if (body == null) return ResponseEntity.ok().build();
 
         String fcmToken = body.get("fcmToken");
         String voipToken = body.get("voipToken");
-        boolean hasFcm = fcmToken != null && !fcmToken.isBlank();
-        boolean hasVoip = voipToken != null && !voipToken.isBlank();
-
-        if (hasFcm || hasVoip) {
-            User user = repository.findById(principal.getId()).orElse(null);
-            if (user != null) {
-                if (hasFcm) user.setFcmToken(fcmToken.trim());
-                if (hasVoip) user.setVoipToken(voipToken.trim());
-                repository.save(user);
-            }
-        }
+        String sessionId = extractSessionId(request);
+        deviceSessionService.updatePushTokens(principal.getId(), sessionId, fcmToken, voipToken);
         return ResponseEntity.ok().build();
+    }
+
+    private String extractSessionId(HttpServletRequest request) {
+        if (request == null) return null;
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.startsWith("Bearer ")) return null;
+        String token = header.substring(7).trim();
+        if (token.isEmpty() || !jwtService.isTokenValid(token)) return null;
+        try {
+            return jwtService.extractSessionId(token);
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

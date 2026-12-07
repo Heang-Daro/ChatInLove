@@ -63,6 +63,12 @@ public class DeviceSession {
     @Column(nullable = false)
     private String refreshTokenHash;
 
+    @Column(name = "fcm_token", nullable = true, length = 1024)
+    private String fcmToken;
+
+    @Column(name = "voip_token", nullable = true, length = 1024)
+    private String voipToken;
+
     @Column(nullable = false)
     private Instant lastActiveAt;
 

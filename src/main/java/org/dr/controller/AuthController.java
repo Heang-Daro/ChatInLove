@@ -126,6 +126,21 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
+    @RequestMapping(value = "/devices/current/push-tokens", method = {RequestMethod.PUT, RequestMethod.POST})
+    public ResponseEntity<Void> updateCurrentDevicePushTokens(
+            @AuthenticationPrincipal User user,
+            HttpServletRequest request,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (body == null) return ResponseEntity.ok().build();
+
+        String sessionId = extractSessionId(request);
+        String fcmToken = body.get("fcmToken");
+        String voipToken = body.get("voipToken");
+        deviceSessionService.updatePushTokens(user.getId(), sessionId, fcmToken, voipToken);
+        return ResponseEntity.ok().build();
+    }
+
     private UserResponse toUserResponse(User user) {
         return new UserResponse(user.getId(), user.getEmail(), user.getUsername(),
                 user.getProfileImageUrl(), user.getForegroundImageUrl());

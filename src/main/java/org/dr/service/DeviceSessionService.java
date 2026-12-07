@@ -117,8 +117,35 @@ public class DeviceSessionService {
 
         session.setLocationUpdatedAt(Instant.now());
         deviceSessionRepository.save(session);
-
         log.info("User {} updated location for session {}", userId, sessionId);
+    }
+
+    @Transactional
+    public void updatePushTokens(String userId, String sessionId, String fcmToken, String voipToken) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        boolean hasFcm = fcmToken != null && !fcmToken.isBlank();
+        boolean hasVoip = voipToken != null && !voipToken.isBlank();
+        if (!hasFcm && !hasVoip) {
+            return;
+        }
+
+        if (hasFcm) user.setFcmToken(fcmToken.trim());
+        if (hasVoip) user.setVoipToken(voipToken.trim());
+        userRepository.save(user);
+
+        if (sessionId != null && !sessionId.isBlank()) {
+            deviceSessionRepository.findByUserAndIdAndRevokedFalse(user, sessionId).ifPresent(session -> {
+                if (hasFcm) session.setFcmToken(fcmToken.trim());
+                if (hasVoip) session.setVoipToken(voipToken.trim());
+                session.setLastActiveAt(Instant.now());
+                deviceSessionRepository.save(session);
+                log.info("[PushToken] Saved push tokens for user={} session={}", userId, sessionId);
+            });
+        } else {
+            log.info("[PushToken] Saved push tokens on user={} (no device sessionId in JWT)", userId);
+        }
     }
 
     /**

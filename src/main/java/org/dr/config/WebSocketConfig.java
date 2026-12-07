@@ -26,8 +26,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         heartbeatScheduler.initialize();
 
         // "/queue" (not "/user/queue"): Spring rewrites /user/queue/x to /queue/x-user<session>
+        // 5s heartbeat ensures killed/backgrounded mobile sockets are marked offline promptly.
         config.enableSimpleBroker("/topic", "/queue")
-                .setHeartbeatValue(new long[]{10_000, 10_000})
+                .setHeartbeatValue(new long[]{5_000, 5_000})
                 .setTaskScheduler(heartbeatScheduler);
 
         config.setApplicationDestinationPrefixes("/app");

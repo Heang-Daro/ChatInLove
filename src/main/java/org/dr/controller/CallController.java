@@ -199,11 +199,10 @@ public class CallController {
             if (targetId != null) {
                 messagingTemplate.convertAndSendToUser(targetId, "/queue/signal", signal);
                 if (!presenceService.isOnline(targetId)) {
-                    userRepository.findById(targetId).ifPresent(peer -> {
-                        if (peer.getFcmToken() != null && !peer.getFcmToken().isBlank()) {
-                            fcmService.sendCallCancelPush(peer.getFcmToken(), "CALL_ENDED", callId, "", userId, "NORMAL");
-                        }
-                    });
+                    String cancelType = ended.get().getAnsweredAt() == null
+                            ? "CALL_CANCELLED"
+                            : "CALL_ENDED";
+                    fcmService.sendCallCancelToUser(targetId, cancelType, callId, "", userId, "NORMAL");
                 }
             }
             messagingTemplate.convertAndSend("/topic/call/" + callId, signal);

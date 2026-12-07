@@ -8,6 +8,7 @@ import org.dr.dto.bot.BotWebhookUpdatePayload;
 import org.dr.model.Bot;
 import org.dr.model.enums.ConversationType;
 import org.dr.repository.BotRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
@@ -37,14 +38,26 @@ public class BotDispatchService {
     private final BotRepository botRepository;
     private final MessageService messageService;
     private final RestClient webhookRestClient;
+    private final SystemSocBotService systemSocBotService;
 
+    @Autowired
     public BotDispatchService(
             BotRepository botRepository,
             MessageService messageService,
-            @Qualifier(BotPlatformConfig.BOT_WEBHOOK_REST_CLIENT) RestClient webhookRestClient) {
+            @Qualifier(BotPlatformConfig.BOT_WEBHOOK_REST_CLIENT) RestClient webhookRestClient,
+            SystemSocBotService systemSocBotService) {
         this.botRepository = botRepository;
         this.messageService = messageService;
         this.webhookRestClient = webhookRestClient;
+        this.systemSocBotService = systemSocBotService;
+    }
+
+    /** Convenience constructor for unit tests that do not need the native SOC system bot. */
+    public BotDispatchService(
+            BotRepository botRepository,
+            MessageService messageService,
+            RestClient webhookRestClient) {
+        this(botRepository, messageService, webhookRestClient, null);
     }
 
     @Async(BotPlatformConfig.BOT_DISPATCH_EXECUTOR)
@@ -77,6 +90,14 @@ public class BotDispatchService {
         }
 
         String targetChatId = resolveReplyChatId(event);
+
+        // 0. Built-in native SOC & Admin Operations handler for @system_bot
+        if (systemSocBotService != null && systemSocBotService.isSystemSocBot(bot)) {
+            boolean handled = systemSocBotService.handleSystemBotMessage(bot, event);
+            if (handled) {
+                return;
+            }
+        }
 
         // 1. Built-in auto-reply rules
         findMatchingRule(bot.getAutoReplyRules(), event.text(), event.callbackData())

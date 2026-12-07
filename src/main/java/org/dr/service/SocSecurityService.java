@@ -4,6 +4,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.bot.SocAlertEvent;
 import org.dr.model.BlockedIp;
 import org.dr.model.SecurityEvent;
 import org.dr.model.User;
@@ -13,6 +14,7 @@ import org.dr.repository.BlockedIpRepository;
 import org.dr.repository.SecurityEventRepository;
 import org.dr.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -54,6 +56,7 @@ public class SocSecurityService {
     private final BlockedIpRepository blockedIpRepository;
     private final UserRepository userRepository;
     private final PlatformTransactionManager transactionManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     private TransactionTemplate requiresNewTx() {
         TransactionTemplate tt = new TransactionTemplate(transactionManager);
@@ -378,6 +381,43 @@ public class SocSecurityService {
         return false;
     }
 
+    /**
+     * Checks whether the given user is an admin (either via DB {@code ADMIN} role or {@code ADMIN_EMAILS}).
+     */
+    @Transactional(readOnly = true)
+    public boolean isAdminUser(User user) {
+        if (user == null) return false;
+        if (user.getRole() == UserRole.ADMIN) return true;
+        if (adminEmailsConfig == null || adminEmailsConfig.isBlank() || user.getEmail() == null) {
+            return false;
+        }
+        String email = user.getEmail().trim().toLowerCase(Locale.ROOT);
+        return Arrays.stream(adminEmailsConfig.split(","))
+                .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                .filter(s -> !s.isEmpty())
+                .anyMatch(email::equals);
+    }
+
+    /**
+     * Resolves all active admin accounts (DB {@code ADMIN} role + configured {@code ADMIN_EMAILS}).
+     */
+    @Transactional(readOnly = true)
+    public List<User> resolveAdminUsers() {
+        Map<String, User> admins = new LinkedHashMap<>();
+        for (User u : userRepository.findByRole(UserRole.ADMIN)) {
+            if (!u.isBot()) admins.put(u.getId(), u);
+        }
+        if (adminEmailsConfig != null && !adminEmailsConfig.isBlank()) {
+            Arrays.stream(adminEmailsConfig.split(","))
+                    .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                    .filter(s -> !s.isEmpty())
+                    .forEach(email -> userRepository.findByEmail(email)
+                            .filter(u -> !u.isBot())
+                            .ifPresent(u -> admins.putIfAbsent(u.getId(), u)));
+        }
+        return new ArrayList<>(admins.values());
+    }
+
     // ── Spam Cleanup ───────────────────────────────────────────────────────────
 
     public Map<String, Object> purgeSpamUsersByDomain(String domain, String adminEmail, String ip) {
@@ -524,7 +564,22 @@ public class SocSecurityService {
                 .userAgent(truncate(userAgent, 512))
                 .details(details)
                 .build();
-        securityEventRepository.save(event);
+        SecurityEvent saved = securityEventRepository.save(event);
+        if (severity == SecuritySeverity.HIGH || severity == SecuritySeverity.CRITICAL) {
+            try {
+                eventPublisher.publishEvent(SocAlertEvent.builder()
+                        .eventType(saved.getEventType())
+                        .severity(saved.getSeverity())
+                        .ipAddress(saved.getIpAddress())
+                        .email(saved.getEmail())
+                        .path(saved.getPath())
+                        .details(saved.getDetails())
+                        .createdAt(saved.getCreatedAt() != null ? saved.getCreatedAt() : Instant.now())
+                        .build());
+            } catch (Exception e) {
+                log.debug("[SOC] Failed to publish SocAlertEvent: {}", e.getMessage());
+            }
+        }
     }
 
     private int recordViolation(String key, long windowMs) {

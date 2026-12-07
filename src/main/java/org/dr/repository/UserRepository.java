@@ -2,6 +2,7 @@ package org.dr.repository;
 
 import jakarta.persistence.LockModeType;
 import org.dr.model.User;
+import org.dr.model.enums.UserRole;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -19,6 +20,8 @@ public interface UserRepository extends JpaRepository<User, String> {
     boolean existsByEmail(String email);
     boolean existsByEmailAndIdNot(String email, String id);
     List<User> findByUsernameContainingIgnoreCase(String username);
+    List<User> findByEmailEndingWithIgnoreCase(String suffix);
+    long countByRole(UserRole role);
 
     @Modifying
     @Query("UPDATE User u SET u.profileImageUrl = :url, u.updatedAt = :updatedAt WHERE u.id = :id")

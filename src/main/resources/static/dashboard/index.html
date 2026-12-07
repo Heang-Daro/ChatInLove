@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ChatInLove — Admin Dashboard</title>
+  <title>ChatInLove — Admin & SOC Dashboard</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -27,7 +27,7 @@
       line-height: 1.5;
     }
     .container {
-      max-width: 1280px;
+      max-width: 1320px;
       margin: 0 auto;
       padding: 24px;
     }
@@ -53,43 +53,30 @@
       background: var(--ok);
       box-shadow: 0 0 10px var(--ok);
     }
-    .brand h1 {
-      margin: 0;
-      font-size: 20px;
-      font-weight: 700;
-    }
-    .subtitle {
-      font-size: 13px;
-      color: var(--muted);
-    }
-    .actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
+    .brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .subtitle { font-size: 13px; color: var(--muted); }
+    .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .btn {
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 8px;
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
     }
     .btn:hover { background: #232f52; }
-    .btn-primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn-primary:hover { background: var(--accent-hover); }
+    .btn-danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239,68,68,0.28); }
+    .btn-sm { padding: 4px 8px; font-size: 12px; }
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 3px 10px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
@@ -98,10 +85,10 @@
     }
     .pill.ok { color: var(--ok); border-color: rgba(16,185,129,0.35); }
     .pill.warn { color: var(--warn); border-color: rgba(245,158,11,0.35); }
-    .pill.danger { color: var(--danger); border-color: rgba(239,68,68,0.35); }
+    .pill.danger { color: #fca5a5; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.12); }
 
     .login-wrap {
-      max-width: 400px;
+      max-width: 420px;
       margin: 80px auto;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -112,40 +99,52 @@
     .login-wrap p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
     .field { margin-bottom: 14px; }
     .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-    .field input {
+    .field input, .inline-input {
       width: 100%;
-      padding: 10px 12px;
+      padding: 9px 12px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 14px;
+      font-size: 13px;
     }
+    .inline-input { width: auto; min-width: 140px; }
     .error-msg {
       color: #fca5a5;
       background: rgba(239, 68, 68, 0.12);
       border: 1px solid rgba(239, 68, 68, 0.35);
-      padding: 8px 12px;
+      padding: 10px 12px;
       border-radius: 8px;
       font-size: 13px;
       margin-bottom: 14px;
       display: none;
     }
+    .toast {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #a7f3d0;
+      display: none;
+    }
 
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 14px;
-      margin-bottom: 24px;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
     }
     .kpi {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
+      padding: 14px 16px;
     }
-    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-value { font-size: 28px; font-weight: 700; margin-top: 6px; }
+    .kpi.alert { border-color: rgba(239,68,68,0.45); }
+    .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
 
     .grid-2 {
       display: grid;
@@ -161,24 +160,35 @@
       margin-bottom: 18px;
     }
     .card-header {
-      padding: 14px 18px;
+      padding: 12px 16px;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .card-header h3 { margin: 0; font-size: 15px; font-weight: 600; }
-    .table-wrap { overflow-x: auto; }
+    .soc-bar {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      background: rgba(255,255,255,0.02);
+    }
+    .table-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td {
-      padding: 10px 14px;
+      padding: 9px 12px;
       text-align: left;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; background: rgba(255,255,255,0.02); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--surface-2); position: sticky; top: 0; }
     tr:last-child td { border-bottom: none; }
-    .empty { padding: 20px; text-align: center; color: var(--muted); font-size: 13px; }
+    .empty { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
     .hidden { display: none !important; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #c7d2fe; }
   </style>
@@ -187,13 +197,13 @@
 
   <!-- Login View -->
   <div id="loginView" class="login-wrap hidden">
-    <h2>ChatInLove Dashboard</h2>
-    <p>Sign in with your account to view live server status, calls, locations, and users.</p>
+    <h2>ChatInLove Admin & SOC</h2>
+    <p>Admin sign-in required. Configure <code>ADMIN_EMAILS</code> on Render to grant your account ADMIN access.</p>
     <div id="loginError" class="error-msg"></div>
     <form id="loginForm">
       <div class="field">
-        <label for="email">Email</label>
-        <input id="email" type="email" required placeholder="you@example.com" />
+        <label for="email">Admin Email</label>
+        <input id="email" type="email" required placeholder="admin@example.com" />
       </div>
       <div class="field">
         <label for="password">Password</label>
@@ -209,8 +219,8 @@
       <div class="brand">
         <span class="brand-dot" id="healthDot"></span>
         <div>
-          <h1>ChatInLove Backend Dashboard</h1>
-          <div class="subtitle" id="metaLine">Loading server metrics...</div>
+          <h1>ChatInLove Admin & SOC Dashboard</h1>
+          <div class="subtitle" id="metaLine">Loading server & security metrics...</div>
         </div>
       </div>
       <div class="actions">
@@ -221,6 +231,8 @@
       </div>
     </div>
 
+    <div id="toast" class="toast"></div>
+
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">Total Users</div><div class="kpi-value" id="kpiTotalUsers">-</div></div>
       <div class="kpi"><div class="kpi-label">Online Users</div><div class="kpi-value" id="kpiOnlineUsers">-</div></div>
@@ -228,6 +240,36 @@
       <div class="kpi"><div class="kpi-label">Messages</div><div class="kpi-value" id="kpiMessages">-</div></div>
       <div class="kpi"><div class="kpi-label">Active Calls</div><div class="kpi-value" id="kpiActiveCalls">-</div></div>
       <div class="kpi"><div class="kpi-label">Live Locations</div><div class="kpi-value" id="kpiLiveLocations">-</div></div>
+      <div class="kpi alert"><div class="kpi-label">SOC Alerts (24h)</div><div class="kpi-value" id="kpiSocAlerts">-</div></div>
+      <div class="kpi alert"><div class="kpi-label">Banned IPs</div><div class="kpi-value" id="kpiBlockedIps">-</div></div>
+    </div>
+
+    <!-- SOC Security Operations Center -->
+    <div class="card">
+      <div class="card-header">
+        <h3>Security Operations Center (SOC) — Threat Defense & Controls</h3>
+        <div class="actions">
+          <button class="btn btn-danger btn-sm" id="purgeExampleBtn">Purge @example.com Bots</button>
+        </div>
+      </div>
+      <div class="soc-bar">
+        <input id="banIpInput" class="inline-input" placeholder="IP to ban (e.g. 1.2.3.4)" />
+        <input id="banReasonInput" class="inline-input" style="min-width:220px" placeholder="Reason (e.g. Spam registration)" />
+        <input id="banHoursInput" class="inline-input" style="min-width:110px;width:110px" type="number" min="1" placeholder="Hours (blank=∞)" />
+        <button class="btn btn-danger" id="banIpBtn">Ban IP</button>
+      </div>
+      <div class="grid-2" style="margin:0; gap:0;">
+        <div style="border-right:1px solid var(--border)">
+          <div class="card-header"><h3>Active Blocked IPs</h3></div>
+          <div class="table-wrap" id="blockedIpsTable"></div>
+        </div>
+        <div>
+          <div class="card-header"><h3>Top Offending IPs (24h)</h3></div>
+          <div class="table-wrap" id="topOffendersTable"></div>
+        </div>
+      </div>
+      <div class="card-header" style="border-top:1px solid var(--border)"><h3>Live Security Events Feed (Latest 50)</h3></div>
+      <div class="table-wrap" id="socEventsTable"></div>
     </div>
 
     <div class="grid-2">
@@ -265,9 +307,14 @@
     const loginView = document.getElementById("loginView");
     const dashboardView = document.getElementById("dashboardView");
     const loginError = document.getElementById("loginError");
+    const toastEl = document.getElementById("toast");
 
-    function getToken() {
-      return localStorage.getItem(TOKEN_KEY);
+    function getToken() { return localStorage.getItem(TOKEN_KEY); }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.style.display = "block";
+      setTimeout(() => { toastEl.style.display = "none"; }, 5000);
     }
 
     function showLogin(msg) {
@@ -313,6 +360,11 @@
       return `${h}h ${m}m ${s}s`;
     }
 
+    function severityPill(sev) {
+      const cls = (sev === "CRITICAL" || sev === "HIGH") ? "danger" : (sev === "MEDIUM" ? "warn" : "ok");
+      return `<span class="pill ${cls}">${escapeHtml(sev)}</span>`;
+    }
+
     function renderTable(elId, headers, rows, emptyText) {
       const el = document.getElementById(elId);
       if (!rows || rows.length === 0) {
@@ -324,25 +376,60 @@
       el.innerHTML = `<table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
     }
 
+    async function banIp(ip, reason, hours) {
+      const res = await fetch("/api/soc/block-ip", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${getToken()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ipAddress: ip, reason: reason || "Manual ban from SOC dashboard", durationHours: hours || null })
+      });
+      if (res.ok) {
+        showToast(`Banned IP ${ip}`);
+        loadOverview();
+      } else {
+        alert("Failed to ban IP");
+      }
+    }
+
+    async function unbanIp(ip) {
+      const res = await fetch(`/api/soc/block-ip/${encodeURIComponent(ip)}`, {
+        method: "DELETE",
+        headers: { "Authorization": `Bearer ${getToken()}` }
+      });
+      if (res.ok) {
+        showToast(`Unbanned IP ${ip}`);
+        loadOverview();
+      }
+    }
+
+    window.quickBan = (ip) => {
+      if (confirm(`Ban IP ${ip} for 24 hours?`)) banIp(ip, "Banned from SOC dashboard", 24);
+    };
+    window.quickUnban = (ip) => {
+      if (confirm(`Unban IP ${ip}?`)) unbanIp(ip);
+    };
+
     async function loadOverview() {
       const token = getToken();
-      if (!token) {
-        showLogin();
-        return;
-      }
+      if (!token) { showLogin(); return; }
       try {
         const res = await fetch("/api/dashboard/overview", {
           headers: { "Authorization": `Bearer ${token}` }
         });
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
           localStorage.removeItem(TOKEN_KEY);
           showLogin("Session expired. Please sign in again.");
+          return;
+        }
+        if (res.status === 403) {
+          localStorage.removeItem(TOKEN_KEY);
+          showLogin("Access denied (ADMIN role required). Add your email to ADMIN_EMAILS in Render Environment Variables.");
           return;
         }
         if (!res.ok) throw new Error("Failed to load overview (" + res.status + ")");
         const data = await res.json();
 
         const stats = data.stats || {};
+        const soc = data.soc || {};
         document.getElementById("kpiTotalUsers").textContent = stats.totalUsers ?? 0;
         document.getElementById("kpiOnlineUsers").textContent = stats.onlineUsers ?? 0;
         document.getElementById("kpiConversations").textContent = stats.totalConversations ?? 0;
@@ -350,6 +437,9 @@
         document.getElementById("kpiActiveCalls").textContent =
           (stats.activePrivateCalls ?? 0) + (stats.activeGroupCalls ?? 0);
         document.getElementById("kpiLiveLocations").textContent = stats.activeLiveLocations ?? 0;
+        document.getElementById("kpiSocAlerts").textContent =
+          `${soc.highCriticalAlerts24h ?? 0} / ${soc.events24h ?? 0}`;
+        document.getElementById("kpiBlockedIps").textContent = soc.activeBlockedIpsCount ?? 0;
 
         const fcmPill = document.getElementById("fcmPill");
         if (data.firebaseInitialized) {
@@ -363,7 +453,49 @@
         document.getElementById("uptimePill").textContent = "Uptime: " + formatUptime(data.uptimeSeconds);
         const cu = data.currentUser || {};
         document.getElementById("metaLine").textContent =
-          `Signed in as ${cu.username || cu.email || "User"} • Updated ${formatTime(data.serverTime)}`;
+          `Admin: ${cu.username || cu.email || "Admin"} • Updated ${formatTime(data.serverTime)}`;
+
+        renderTable(
+          "blockedIpsTable",
+          ["IP", "Reason", "By", "Expires", "Action"],
+          (soc.blockedIps || []).map(b => [
+            `<code>${escapeHtml(b.ipAddress)}</code>`,
+            escapeHtml(b.reason),
+            escapeHtml(b.blockedBy),
+            b.expiresAt ? formatTime(b.expiresAt) : `<span class="pill danger">PERMANENT</span>`,
+            `<button class="btn btn-sm" onclick="quickUnban('${escapeHtml(b.ipAddress)}')">Unban</button>`
+          ]),
+          "No IPs currently blocked"
+        );
+
+        renderTable(
+          "topOffendersTable",
+          ["IP", "Events (24h)", "Status", "Action"],
+          (soc.topOffendingIps || []).map(o => [
+            `<code>${escapeHtml(o.ipAddress)}</code>`,
+            escapeHtml(o.eventCount24h),
+            o.blocked ? `<span class="pill danger">BANNED</span>` : `<span class="pill warn">WATCH</span>`,
+            o.blocked
+              ? `<button class="btn btn-sm" onclick="quickUnban('${escapeHtml(o.ipAddress)}')">Unban</button>`
+              : `<button class="btn btn-danger btn-sm" onclick="quickBan('${escapeHtml(o.ipAddress)}')">Ban 24h</button>`
+          ]),
+          "No suspicious IPs in last 24h"
+        );
+
+        renderTable(
+          "socEventsTable",
+          ["Time", "Severity", "Event", "IP", "Email", "Path", "Details"],
+          (soc.recentEvents || []).map(e => [
+            formatTime(e.createdAt),
+            severityPill(e.severity),
+            `<code>${escapeHtml(e.eventType)}</code>`,
+            e.ipAddress ? `<code>${escapeHtml(e.ipAddress)}</code>` : "-",
+            escapeHtml(e.email || "-"),
+            `<code>${escapeHtml(e.path || "-")}</code>`,
+            escapeHtml(e.details || "-")
+          ]),
+          "No security events recorded"
+        );
 
         renderTable(
           "onlineUsersTable",
@@ -418,10 +550,11 @@
 
         renderTable(
           "usersTable",
-          ["Username", "Email", "Push Token", "Presence", "Joined"],
+          ["Username", "Email", "Role", "Push Token", "Presence", "Joined"],
           (data.recentUsers || []).map(u => [
             escapeHtml(u.username),
             escapeHtml(u.email),
+            `<span class="pill ${u.role === "ADMIN" ? "ok" : ""}">${escapeHtml(u.role)}</span>`,
             u.hasFcmToken ? `<span class="pill ok">FCM</span>` : `<span class="pill warn">None</span>`,
             u.online ? `<span class="pill ok">Online</span>` : `<span class="pill">Offline</span>`,
             formatTime(u.createdAt)
@@ -445,19 +578,44 @@
           body: JSON.stringify({ email, password })
         });
         if (!res.ok) {
-          showLogin("Invalid email or password.");
+          const err = await res.json().catch(() => ({}));
+          showLogin(err.message || "Invalid email or password.");
           return;
         }
         const data = await res.json();
         const token = data.accessToken || data.token;
-        if (!token) {
-          showLogin("Login response did not include an access token.");
-          return;
-        }
+        if (!token) { showLogin("Login response did not include an access token."); return; }
         localStorage.setItem(TOKEN_KEY, token);
         showDashboard();
       } catch (err) {
         showLogin("Network error while signing in.");
+      }
+    });
+
+    document.getElementById("banIpBtn").addEventListener("click", () => {
+      const ip = document.getElementById("banIpInput").value.trim();
+      const reason = document.getElementById("banReasonInput").value.trim();
+      const hoursVal = document.getElementById("banHoursInput").value.trim();
+      if (!ip) { alert("Enter an IP address"); return; }
+      banIp(ip, reason, hoursVal ? parseInt(hoursVal, 10) : null);
+      document.getElementById("banIpInput").value = "";
+      document.getElementById("banReasonInput").value = "";
+      document.getElementById("banHoursInput").value = "";
+    });
+
+    document.getElementById("purgeExampleBtn").addEventListener("click", async () => {
+      if (!confirm("Delete all non-admin @example.com spam accounts (that have no chat history)?")) return;
+      const res = await fetch("/api/soc/purge-spam-users", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${getToken()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ domain: "example.com" })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        showToast(`Purged ${data.deleted} @${data.domain} spam user(s) (skipped ${data.skipped})`);
+        loadOverview();
+      } else {
+        alert("Failed to purge spam users");
       }
     });
 
@@ -467,11 +625,7 @@
       showLogin();
     });
 
-    if (getToken()) {
-      showDashboard();
-    } else {
-      showLogin();
-    }
+    if (getToken()) { showDashboard(); } else { showLogin(); }
   </script>
 </body>
 </html>

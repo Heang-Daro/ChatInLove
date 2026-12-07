@@ -11,10 +11,10 @@ public class RequestLoggingConfig {
     public CommonsRequestLoggingFilter logFilter() {
         CommonsRequestLoggingFilter filter = new CommonsRequestLoggingFilter();
         filter.setIncludeQueryString(true);
-        filter.setIncludePayload(true);
-        filter.setMaxPayloadLength(10000);
-        filter.setIncludeHeaders(true);
-        filter.setAfterMessagePrefix("HTTP REQUEST [UPLOAD/API] : ");
+        // Never log request payloads or headers (prevents leaking passwords and Bearer JWT tokens)
+        filter.setIncludePayload(false);
+        filter.setIncludeHeaders(false);
+        filter.setAfterMessagePrefix("HTTP REQUEST : ");
         return filter;
     }
 }

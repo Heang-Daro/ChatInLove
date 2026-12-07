@@ -1,13 +1,17 @@
 package org.dr.service.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.exception.DuplicateResourceException;
 import org.dr.exception.InvalidCredentialsException;
 import org.dr.model.User;
 import org.dr.repository.UserRepository;
+import org.dr.service.SocSecurityService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 @Component
 @RequiredArgsConstructor
@@ -16,6 +20,7 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final SocSecurityService socSecurityService;
 
     @Override
     public String providerName() {
@@ -32,8 +37,12 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
         }
 
         String normalizedEmail = command.email().trim().toLowerCase();
+        HttpServletRequest request = currentRequest();
+        String ip = SocSecurityService.extractClientIp(request);
+        String ua = request != null ? request.getHeader("User-Agent") : null;
 
         if (command.registration()) {
+            socSecurityService.validateRegistrationEmail(normalizedEmail, ip, ua);
             if (command.username() == null || command.username().isBlank()) {
                 throw new IllegalArgumentException("Username is required");
             }
@@ -54,12 +63,24 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
             return new AuthOutcome(user, true);
         }
 
-        User user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password"));
-        if (!passwordEncoder.matches(command.password(), user.getPasswordHash())) {
+        if (socSecurityService.isLoginAccountLocked(normalizedEmail)) {
+            socSecurityService.recordFailedLogin(normalizedEmail, ip, ua);
+            throw new InvalidCredentialsException("Too many failed login attempts. Please try again later.");
+        }
+
+        User user = userRepository.findByEmail(normalizedEmail).orElse(null);
+        if (user == null || !passwordEncoder.matches(command.password(), user.getPasswordHash())) {
+            socSecurityService.recordFailedLogin(normalizedEmail, ip, ua);
             throw new InvalidCredentialsException("Invalid email or password");
         }
+
+        socSecurityService.recordSuccessfulLogin(normalizedEmail);
         log.info("User logged in (LOCAL): {}", user.getEmail());
         return new AuthOutcome(user, false);
+    }
+
+    private HttpServletRequest currentRequest() {
+        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        return attrs != null ? attrs.getRequest() : null;
     }
 }

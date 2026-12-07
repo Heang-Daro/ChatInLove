@@ -1,6 +1,7 @@
 package org.dr.controller;
 
 import com.google.firebase.FirebaseApp;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.dr.model.CallSession;
 import org.dr.model.Conversation;
@@ -16,6 +17,7 @@ import org.dr.repository.LiveLocationSessionRepository;
 import org.dr.repository.MessageRepository;
 import org.dr.repository.UserRepository;
 import org.dr.service.PresenceService;
+import org.dr.service.SocSecurityService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -49,12 +51,22 @@ public class AdminDashboardController {
     private final GroupCallSessionRepository groupCallSessionRepository;
     private final LiveLocationSessionRepository liveLocationSessionRepository;
     private final PresenceService presenceService;
+    private final SocSecurityService socSecurityService;
 
     @GetMapping("/overview")
-    @Transactional(readOnly = true)
-    public ResponseEntity<Map<String, Object>> getOverview(@AuthenticationPrincipal User principal) {
+    @Transactional
+    public ResponseEntity<Map<String, Object>> getOverview(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request) {
         if (principal == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (!socSecurityService.verifyAdminAccess(principal, request)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf(
+                    "status", "403",
+                    "error", "FORBIDDEN",
+                    "message", "Admin role required. Set ADMIN_EMAILS in environment variables to grant access."
+            ));
         }
 
         Instant now = Instant.now();
@@ -194,6 +206,7 @@ public class AdminDashboardController {
         body.put("activeLiveLocations", liveLocationRows);
         body.put("recentConversations", conversationRows);
         body.put("recentUsers", userRows);
+        body.put("soc", socSecurityService.getSocSummary());
 
         return ResponseEntity.ok(body);
     }

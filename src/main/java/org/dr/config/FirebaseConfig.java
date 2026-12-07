@@ -33,6 +33,7 @@ import java.util.Base64;
 public class FirebaseConfig {
 
     private static final String RENDER_SECRET_PATH = "/etc/secrets/serviceAccountKey.json";
+    private static final String RENDER_SECRET_NO_EXT_PATH = "/etc/secrets/serviceAccountKey";
     private static final String RENDER_SECRET_ALT_PATH = "/etc/secrets/firebase-service-account.json";
 
     @Value("${app.firebase.credentials-json:}")
@@ -105,7 +106,13 @@ public class FirebaseConfig {
             }
         }
 
-        for (String secretPath : new String[]{RENDER_SECRET_PATH, RENDER_SECRET_ALT_PATH}) {
+        for (String secretPath : new String[]{
+                RENDER_SECRET_PATH,
+                RENDER_SECRET_NO_EXT_PATH,
+                RENDER_SECRET_ALT_PATH,
+                "/app/serviceAccountKey.json",
+                "/app/serviceAccountKey"
+        }) {
             Path renderSecret = Path.of(secretPath);
             if (Files.isRegularFile(renderSecret)) {
                 log.info("[Firebase] Loading credentials from Render secret file ({})", secretPath);

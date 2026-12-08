@@ -8,10 +8,7 @@ import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.request.UpdateLiveLocationRequest;
 import org.dr.dto.response.MessageResponse;
-import org.dr.model.Conversation;
-import org.dr.model.ConversationMember;
 import org.dr.model.User;
-import org.dr.repository.ConversationRepository;
 import org.dr.repository.UserRepository;
 import org.dr.service.LiveLocationService;
 import org.dr.service.MessageService;
@@ -19,7 +16,6 @@ import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.SendTo;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
 import jakarta.validation.Valid;
@@ -31,52 +27,23 @@ import java.security.Principal;
 public class ChatSocketController {
     private final MessageService messageService;
     private final LiveLocationService liveLocationService;
-    private final SimpMessagingTemplate messagingTemplate;
     private final UserRepository userRepository;
-    private final ConversationRepository conversationRepository;
 
     /**
-     * Handle sending a message to a conversation
+     * Handle sending a message to a conversation.
      * Client sends to: /app/chat.send/{conversationId}
-     * Broadcasts to: /topic/conversations/{conversationId}
+     * MessageService broadcasts verbatim to /topic/conversations/{conversationId},
+     * /user/queue/private, and /user/queue/conversations for all active members.
      */
     @MessageMapping("/chat.send/{conversationId}")
-    @SendTo("/topic/conversations/{conversationId}")
-    public MessageResponse sendMessage(
+    public void sendMessage(
             @DestinationVariable String conversationId,
-            @Payload SendMessageRequest request,
+            @Valid @Payload SendMessageRequest request,
             Principal principal) {
-        
+
         String userId = extractUserId(principal);
         log.debug("Message received from user {} for conversation {}", userId, conversationId);
-        
-        MessageResponse res = messageService.sendMessage(conversationId, userId, request);
-        
-        // Notify all conversation members on their private queue & global inbox queue
-        Conversation conversation = conversationRepository.findById(conversationId).orElse(null);
-        if (conversation != null && conversation.getMembers() != null) {
-            for (ConversationMember member : conversation.getMembers()) {
-                if (member.getLeftAt() == null && member.getUser() != null) {
-                    String memberId = member.getUser().getId();
-                    
-                    // 1. Private chat item update
-                    messagingTemplate.convertAndSendToUser(
-                            memberId, 
-                            "/queue/private", 
-                            res
-                    );
-                    
-                    // 2. Global inbox update
-                    messagingTemplate.convertAndSendToUser(
-                            memberId, 
-                            "/queue/conversations", 
-                            res
-                    );
-                }
-            }
-        }
-        
-        return res;
+        messageService.sendMessage(conversationId, userId, request);
     }
 
     @MessageMapping("/chat.group/{roomId}")
@@ -84,30 +51,7 @@ public class ChatSocketController {
     public MessageResponse sendGroup(@DestinationVariable String roomId,
                                      @Valid @Payload SendMessageRequest request,
                                      Principal principal) {
-        MessageResponse res = messageService.sendMessage(roomId, extractUserId(principal), request);
-        
-        Conversation conversation = conversationRepository.findById(roomId).orElse(null);
-        if (conversation != null && conversation.getMembers() != null) {
-            for (ConversationMember member : conversation.getMembers()) {
-                if (member.getLeftAt() == null && member.getUser() != null) {
-                    String memberId = member.getUser().getId();
-                    
-                    messagingTemplate.convertAndSendToUser(
-                            memberId, 
-                            "/queue/private", 
-                            res
-                    );
-                    
-                    messagingTemplate.convertAndSendToUser(
-                            memberId, 
-                            "/queue/conversations", 
-                            res
-                    );
-                }
-            }
-        }
-
-        return res;
+        return messageService.sendMessage(roomId, extractUserId(principal), request);
     }
 
     @MessageMapping("/chat.private/{recipientId}")
@@ -115,16 +59,8 @@ public class ChatSocketController {
                             @Valid @Payload SendMessageRequest request,
                             Principal principal) {
         String senderId = extractUserId(principal);
-        
         CreatePrivateConversationRequest recipientReq = new CreatePrivateConversationRequest(recipientId);
-        
-        MessageResponse res = messageService.sendPrivateMessage(senderId, recipientReq, request);
-        
-        messagingTemplate.convertAndSendToUser(recipientId, "/queue/private", res);
-        messagingTemplate.convertAndSendToUser(recipientId, "/queue/conversations", res);
-        
-        messagingTemplate.convertAndSendToUser(senderId, "/queue/private", res);
-        messagingTemplate.convertAndSendToUser(senderId, "/queue/conversations", res);
+        messageService.sendPrivateMessage(senderId, recipientReq, request);
     }
 
     /**

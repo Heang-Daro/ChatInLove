@@ -1,5 +1,6 @@
 package org.dr.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import org.dr.model.enums.MessageType;
 
@@ -25,6 +26,7 @@ public record MessageResponse(
          * instead of the newest page.
          */
         Long sequenceId,
+        @JsonProperty("isEncrypted")
         boolean isEncrypted,
         String encryptionAlgorithm,
         Integer senderKeyVersion,

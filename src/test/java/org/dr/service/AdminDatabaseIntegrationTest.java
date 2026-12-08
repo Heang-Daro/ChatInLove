@@ -92,8 +92,8 @@ class AdminDatabaseIntegrationTest {
         List<Map<String, Object>> migrations = (List<Map<String, Object>>) overview.get("migrations");
         List<Map<String, Object>> tables = (List<Map<String, Object>>) overview.get("tables");
 
-        assertThat((int) summary.get("migrationCount")).isGreaterThanOrEqualTo(18);
-        assertThat(summary.get("latestMigrationVersion")).isEqualTo("V18");
+        assertThat((int) summary.get("migrationCount")).isGreaterThanOrEqualTo(19);
+        assertThat(summary.get("latestMigrationVersion")).isEqualTo("V19");
 
         // Verify V17 maps to bots, users, messages
         Map<String, Object> v17 = migrations.stream()
@@ -101,6 +101,13 @@ class AdminDatabaseIntegrationTest {
                 .findFirst().orElseThrow();
         assertThat((List<String>) v17.get("createdTables")).contains("bots");
         assertThat((List<String>) v17.get("alteredTables")).contains("users", "messages");
+
+        // Verify V19 maps to media_objects, media_upload_sessions, messages
+        Map<String, Object> v19 = migrations.stream()
+                .filter(m -> "V19".equals(m.get("version")))
+                .findFirst().orElseThrow();
+        assertThat((List<String>) v19.get("createdTables")).contains("media_objects");
+        assertThat((List<String>) v19.get("alteredTables")).contains("media_upload_sessions", "messages");
 
         // Verify users table carries V1, V17, V18 in its migrationVersions list
         Map<String, Object> usersTable = tables.stream()

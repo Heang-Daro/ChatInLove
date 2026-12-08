@@ -38,6 +38,11 @@ public class MediaStreamingController {
         MediaUploadSession session = sessionRepo.findById(uploadId)
                 .orElseThrow(() -> new IllegalArgumentException("Media session not found: " + uploadId));
 
+        // Security invariant: encrypted blobs must never be served through the unauthenticated stream route
+        if (session.isEncrypted()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
         if (session.getFinalFilePath() == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
@@ -87,7 +92,16 @@ public class MediaStreamingController {
             @PathVariable String uploadId,
             @PathVariable String segmentName) {
 
-        Path segmentPath = Paths.get(hlsOutputDir, uploadId, segmentName);
+        MediaUploadSession session = sessionRepo.findById(uploadId).orElse(null);
+        if (session != null && session.isEncrypted()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        Path baseDir = Paths.get(hlsOutputDir).toAbsolutePath().normalize();
+        Path segmentPath = baseDir.resolve(uploadId).resolve(segmentName).normalize();
+        if (!segmentPath.startsWith(baseDir)) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
         File file = segmentPath.toFile();
 
         if (!file.exists()) {

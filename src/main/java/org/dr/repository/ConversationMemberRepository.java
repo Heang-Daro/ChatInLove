@@ -21,6 +21,21 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
 
     boolean existsByConversationIdAndUserIdAndLeftAtIsNull(String conversationId, String userId);
 
+    @Query("""
+            SELECT COUNT(m1) > 0
+            FROM ConversationMember m1
+            JOIN ConversationMember m2 ON m1.conversation.id = m2.conversation.id
+            WHERE m1.user.id = :userA
+              AND m1.leftAt IS NULL
+              AND m2.user.id = :userB
+              AND m2.leftAt IS NULL
+              AND (m1.conversation.status IS NULL
+                   OR m1.conversation.status <> org.dr.model.enums.ConversationStatus.REJECTED)
+            """)
+    boolean existsSharedActiveConversation(
+            @Param("userA") String userA,
+            @Param("userB") String userB);
+
     /**
      * All active members of the given conversations - with their user.
      *

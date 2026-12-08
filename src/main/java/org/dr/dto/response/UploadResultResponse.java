@@ -1,5 +1,6 @@
 package org.dr.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -16,4 +17,7 @@ public class UploadResultResponse {
     private boolean completed;
     private String fileUrl;
     private String hlsUrl;
+
+    @JsonProperty("isEncrypted")
+    private Boolean isEncrypted;
 }

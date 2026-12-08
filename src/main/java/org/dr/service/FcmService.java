@@ -10,6 +10,7 @@ import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.Notification;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.model.enums.MessageType;
 import org.dr.repository.DeviceSessionRepository;
 import org.dr.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -128,6 +129,24 @@ public class FcmService {
                                      String chatName,
                                      boolean isEncrypted,
                                      String content) {
+        sendNewMessageToUser(
+                recipientUserId, conversationId, messageId, senderId,
+                senderName, chatName, isEncrypted, MessageType.TEXT, content
+        );
+    }
+
+    /**
+     * Send a HIGH-priority NEW_MESSAGE FCM push with redacted encrypted previews by message type.
+     */
+    public void sendNewMessageToUser(String recipientUserId,
+                                     String conversationId,
+                                     String messageId,
+                                     String senderId,
+                                     String senderName,
+                                     String chatName,
+                                     boolean isEncrypted,
+                                     MessageType messageType,
+                                     String content) {
         List<String> tokens = resolveFcmTokensForUser(recipientUserId);
         log.info("[FCM] Preparing NEW_MESSAGE push for user={} conv={} (tokens={})",
                 recipientUserId, conversationId, tokens.size());
@@ -136,12 +155,14 @@ public class FcmService {
             return;
         }
 
+        // Security invariant: never expose E2EE JSON envelope/ciphertext inside push notifications
         String preview = isEncrypted
-                ? "Encrypted message"
+                ? buildEncryptedNotificationPreview(messageType)
                 : buildMessagePreview(content);
 
         Map<String, String> data = new HashMap<>();
         data.put("type", "NEW_MESSAGE");
+        data.put("messageType", messageType != null ? messageType.name() : MessageType.TEXT.name());
         data.put("conversationId", conversationId != null ? conversationId : "");
         data.put("messageId", messageId != null ? messageId : "");
         data.put("senderId", senderId != null ? senderId : "");
@@ -158,6 +179,16 @@ public class FcmService {
         for (String token : tokens) {
             sendChatMessagePush(token, title, preview, data);
         }
+    }
+
+    private static String buildEncryptedNotificationPreview(MessageType messageType) {
+        if (messageType == MessageType.IMAGE) {
+            return "\uD83D\uDD12 New encrypted photo";
+        }
+        if (messageType == MessageType.VIDEO) {
+            return "\uD83D\uDD12 New encrypted video";
+        }
+        return "\uD83D\uDD12 New encrypted message";
     }
 
     /**

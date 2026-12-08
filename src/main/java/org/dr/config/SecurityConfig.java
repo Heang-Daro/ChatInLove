@@ -123,9 +123,11 @@ public class SecurityConfig {
                 "Authorization", "Content-Type", "Accept", "X-Device-Id",
                 "X-Device-Name", "X-Device-Type", "X-Device-Latitude", "X-Device-Longitude",
                 "X-Device-City", "X-Device-Country", "X-Latitude", "X-Longitude", "X-City", "X-Country",
-                "Range"
+                "Range", "Upload-Offset"
         ));
-        apiCors.setExposedHeaders(List.of("Content-Disposition", "Content-Range", "Accept-Ranges"));
+        apiCors.setExposedHeaders(List.of(
+                "Content-Disposition", "Content-Range", "Accept-Ranges", "Content-Length", "Upload-Offset"
+        ));
         apiCors.setAllowCredentials(false);
         apiCors.setMaxAge(3600L);
 

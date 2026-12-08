@@ -32,9 +32,10 @@ public class ChunkedUploadController {
     public ResponseEntity<UploadInitResponse> initUpload(
             @AuthenticationPrincipal User user,
             @Valid @RequestBody InitUploadRequest request) throws IOException {
-
-        String userId = user != null ? user.getId() : "anonymous";
-        UploadInitResponse response = uploadService.initSession(userId, request);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        UploadInitResponse response = uploadService.initSession(user.getId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -42,8 +43,13 @@ public class ChunkedUploadController {
      * 2. Query exact current Upload-Offset (bytes received so far) to resume.
      */
     @RequestMapping(method = RequestMethod.HEAD, value = "/{uploadId}")
-    public ResponseEntity<Void> checkOffset(@PathVariable String uploadId) {
-        long currentOffset = uploadService.getCurrentOffset(uploadId);
+    public ResponseEntity<Void> checkOffset(
+            @AuthenticationPrincipal User user,
+            @PathVariable String uploadId) {
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        long currentOffset = uploadService.getCurrentOffset(uploadId, user.getId());
         if (currentOffset < 0) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
@@ -58,9 +64,13 @@ public class ChunkedUploadController {
      */
     @PatchMapping("/{uploadId}")
     public ResponseEntity<UploadResultResponse> uploadChunk(
+            @AuthenticationPrincipal User user,
             @PathVariable String uploadId,
             @RequestHeader(value = "Upload-Offset", defaultValue = "0") long clientOffset,
             HttpServletRequest request) throws IOException {
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
 
         long contentLength = request.getContentLengthLong();
         if (contentLength <= 0) {
@@ -69,6 +79,7 @@ public class ChunkedUploadController {
 
         UploadResultResponse result = uploadService.appendChunk(
                 uploadId,
+                user.getId(),
                 clientOffset,
                 contentLength,
                 request.getInputStream()

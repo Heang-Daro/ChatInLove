@@ -19,8 +19,10 @@ import org.dr.model.enums.ConversationType;
 import org.dr.model.enums.MessageType;
 import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.ConversationRepository;
+import org.dr.repository.MediaObjectRepository;
 import org.dr.repository.MessageRepository;
 import org.dr.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -32,11 +34,15 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class MessageService {
+    private static final Pattern PROTECTED_MEDIA_PATH_PATTERN =
+            Pattern.compile("/api/media/files/([a-zA-Z0-9_-]{16,64})");
+
     private final MessageRepository messageRepository;
     private final ConversationRepository conversationRepository;
     private final ConversationService conversationService;
@@ -47,6 +53,48 @@ public class MessageService {
     private final PresenceService presenceService;
     private final FcmService fcmService;
     private final ApplicationEventPublisher eventPublisher;
+    private final MediaObjectRepository mediaObjectRepository;
+
+    @Autowired
+    public MessageService(MessageRepository messageRepository,
+                          ConversationRepository conversationRepository,
+                          ConversationService conversationService,
+                          ConversationMemberRepository conversationMemberRepository,
+                          UserRepository userRepository,
+                          SimpMessagingTemplate messagingTemplate,
+                          StorageUrlService storageUrlService,
+                          PresenceService presenceService,
+                          FcmService fcmService,
+                          ApplicationEventPublisher eventPublisher,
+                          MediaObjectRepository mediaObjectRepository) {
+        this.messageRepository = messageRepository;
+        this.conversationRepository = conversationRepository;
+        this.conversationService = conversationService;
+        this.conversationMemberRepository = conversationMemberRepository;
+        this.userRepository = userRepository;
+        this.messagingTemplate = messagingTemplate;
+        this.storageUrlService = storageUrlService;
+        this.presenceService = presenceService;
+        this.fcmService = fcmService;
+        this.eventPublisher = eventPublisher;
+        this.mediaObjectRepository = mediaObjectRepository;
+    }
+
+    /** Backwards-compatible constructor for tests instantiating MessageService manually. */
+    public MessageService(MessageRepository messageRepository,
+                          ConversationRepository conversationRepository,
+                          ConversationService conversationService,
+                          ConversationMemberRepository conversationMemberRepository,
+                          UserRepository userRepository,
+                          SimpMessagingTemplate messagingTemplate,
+                          StorageUrlService storageUrlService,
+                          PresenceService presenceService,
+                          FcmService fcmService,
+                          ApplicationEventPublisher eventPublisher) {
+        this(messageRepository, conversationRepository, conversationService,
+                conversationMemberRepository, userRepository, messagingTemplate,
+                storageUrlService, presenceService, fcmService, eventPublisher, null);
+    }
 
     @Transactional
     public MessageResponse sendMessage(String conversationId, String senderId, SendMessageRequest request) {
@@ -74,8 +122,10 @@ public class MessageService {
 
         MessageType msgType = request.messageType() != null ? request.messageType() : MessageType.TEXT;
         boolean encrypted = Boolean.TRUE.equals(request.isEncrypted());
+        // Skip URL-format rewriting / SSRF / /files/ path sanitizer whenever isEncrypted = true
         String storedContent = encrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content());
         Map<String, Object> metadata = buildMessageMetadata(request);
+        bindReferencedMediaObjectConversation(storedContent, metadata, senderId, conversationId);
         Message message = Message.builder()
                 .conversation(conversation)
                 .sender(sender)
@@ -101,8 +151,8 @@ public class MessageService {
                 if (!member.getUser().isBot()) {
                     try {
                         messagingTemplate.convertAndSendToUser(memberId, "/queue/private", response);
+                        messagingTemplate.convertAndSendToUser(memberId, "/queue/conversations", response);
                         if (sender.isBot()) {
-                            messagingTemplate.convertAndSendToUser(memberId, "/queue/conversations", response);
                             messagingTemplate.convertAndSendToUser(memberId, "/queue/messages", response);
                         }
                     } catch (Exception e) {
@@ -126,6 +176,7 @@ public class MessageService {
                             sender.getUsername(),
                             chatName,
                             encrypted,
+                            msgType,
                             storedContent
                     );
                 }
@@ -230,7 +281,14 @@ public class MessageService {
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found"));
         if (!message.getSender().getId().equals(userId)) throw new UnauthorizedException("Only the sender can edit this message");
         if (message.getDeletedAt() != null) throw new ResourceNotFoundException("Message has been deleted");
-        message.setContent(request.content());
+        boolean keepEncrypted = message.isEncrypted() || Boolean.TRUE.equals(request.isEncrypted());
+        message.setContent(keepEncrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content()));
+        if (Boolean.TRUE.equals(request.isEncrypted())) {
+            message.setEncrypted(true);
+            if (request.encryptionAlgorithm() != null) message.setEncryptionAlgorithm(request.encryptionAlgorithm());
+            if (request.senderKeyVersion() != null) message.setSenderKeyVersion(request.senderKeyVersion());
+            if (request.encryptionIv() != null) message.setEncryptionIv(request.encryptionIv());
+        }
         message.setEditedAt(Instant.now());
         return toResponse(messageRepository.save(message));
     }
@@ -357,5 +415,34 @@ public class MessageService {
         if (senderId.equals(recipient.recipientId())) throw new IllegalArgumentException("Cannot message yourself");
         ConversationResponse conversation = conversationService.getOrCreatePrivateConversation(senderId, recipient);
         return sendMessage(conversation.id(), senderId, request);
+    }
+
+    private void bindReferencedMediaObjectConversation(String content,
+                                                       Map<String, Object> metadata,
+                                                       String senderId,
+                                                       String conversationId) {
+        if (mediaObjectRepository == null) {
+            return;
+        }
+        if (metadata != null && metadata.get("mediaObjectId") instanceof String mediaId
+                && MediaAccessService.isValidOpaqueId(mediaId)) {
+            attachConversationIfUnboundOwner(mediaId, senderId, conversationId);
+        }
+        if (content != null && content.contains(MediaAccessService.MEDIA_FILES_PATH_PREFIX)) {
+            Matcher matcher = PROTECTED_MEDIA_PATH_PATTERN.matcher(content);
+            while (matcher.find()) {
+                attachConversationIfUnboundOwner(matcher.group(1), senderId, conversationId);
+            }
+        }
+    }
+
+    private void attachConversationIfUnboundOwner(String mediaObjectId, String senderId, String conversationId) {
+        mediaObjectRepository.findById(mediaObjectId).ifPresent(obj -> {
+            if (senderId.equals(obj.getUploaderId())
+                    && (obj.getConversationId() == null || obj.getConversationId().isBlank())) {
+                obj.setConversationId(conversationId);
+                mediaObjectRepository.save(obj);
+            }
+        });
     }
 }

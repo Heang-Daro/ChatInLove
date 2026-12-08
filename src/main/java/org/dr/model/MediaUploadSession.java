@@ -39,6 +39,26 @@ public class MediaUploadSession {
     @Column(length = 64)
     private String expectedSha256;
 
+    @Column(name = "is_encrypted", nullable = false)
+    @Builder.Default
+    private boolean isEncrypted = false;
+
+    @Column(name = "encrypted_size_bytes")
+    private Long encryptedSizeBytes;
+
+    @Column(name = "encrypted_sha256", length = 64)
+    private String encryptedSha256;
+
+    @Column(name = "content_type", nullable = false, length = 128)
+    @Builder.Default
+    private String contentType = "application/octet-stream";
+
+    @Column(name = "media_object_id", length = 64)
+    private String mediaObjectId;
+
+    @Column(name = "conversation_id", length = 255)
+    private String conversationId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
@@ -66,6 +86,7 @@ public class MediaUploadSession {
         if (updatedAt == null) updatedAt = now;
         if (uploadedBytes == null) uploadedBytes = 0L;
         if (status == null) status = UploadStatus.UPLOADING;
+        if (contentType == null || contentType.isBlank()) contentType = "application/octet-stream";
     }
 
     @PreUpdate

@@ -2,6 +2,7 @@ package org.dr.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dr.dto.bot.AuthActivityAlertEvent;
 import org.dr.dto.request.DeviceLocationRequest;
 import org.dr.dto.request.GoogleAuthRequest;
 import org.dr.dto.request.LoginRequest;
@@ -23,6 +24,7 @@ import org.dr.service.auth.AuthOutcome;
 import org.dr.service.auth.AuthProviderBridge;
 import org.dr.util.EmailValidation;
 import org.dr.util.TokenGenerator;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +52,7 @@ public class AuthenticationService {
     private final PasswordEncoder passwordEncoder;
     private final DeviceLocationResolver locationResolver;
     private final List<AuthProviderBridge> providerBridges;
+    private final ApplicationEventPublisher eventPublisher;
 
     private Map<String, AuthProviderBridge> bridgeMap;
 
@@ -258,6 +261,24 @@ public class AuthenticationService {
         if (location != null) {
             applyLocation(session, location);
             session = deviceSessionRepository.save(session);
+        }
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(AuthActivityAlertEvent.builder()
+                    .eventType(isNewUser
+                            ? AuthActivityAlertEvent.EventType.REGISTER
+                            : AuthActivityAlertEvent.EventType.LOGIN)
+                    .userId(user.getId())
+                    .username(user.getUsername())
+                    .email(user.getEmail())
+                    .provider(user.getAuthProvider())
+                    .ipAddress(session.getIpAddress())
+                    .deviceName(session.getDeviceName())
+                    .deviceType(session.getDeviceType() != null ? session.getDeviceType().name() : null)
+                    .city(session.getCity())
+                    .country(session.getCountry())
+                    .occurredAt(Instant.now())
+                    .build());
         }
 
         String accessToken = jwtService.generateAccessToken(user.getId(), session.getId());

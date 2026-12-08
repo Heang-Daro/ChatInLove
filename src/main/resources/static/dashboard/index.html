@@ -404,123 +404,119 @@
           </div>
         </section>
 
-        <!-- ── TAB 5: DATABASE & TABLES ────────────────────── -->
+        <!-- ── TAB 5: DATABASE & TABLES (STUDIO LAYOUT) ────── -->
         <section id="tab-database" class="hidden">
-          <div class="status-strip">
+          <!-- Compact Studio Top Bar -->
+          <div class="db-topbar">
             <div class="status-group">
               <span class="pill ok" id="dbEnginePill"><span class="dot"></span>Database</span>
+              <span class="pill" id="dbTablesSummaryPill">0 tables</span>
+              <span class="pill" id="dbRowsSummaryPill">0 rows</span>
               <span class="pill" id="dbSizePill">Size: --</span>
-              <span class="pill accent" id="dbLatestVersionPill">Latest Migration: --</span>
+              <span class="pill accent" id="dbLatestVersionPill">Latest: --</span>
             </div>
             <div class="status-group">
-              <button class="btn btn-sm" id="dbRefreshBtn">Refresh DB</button>
-              <button class="btn btn-sm btn-primary" id="dbExportSchemaBtn">Export Schema JSON</button>
+              <div class="db-seg-tabs" id="dbSubTabs">
+                <button class="db-seg-btn active" id="dbTabEditorBtn" data-db-subtab="editor">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                  Table Editor
+                </button>
+                <button class="db-seg-btn" id="dbTabMigrationsBtn" data-db-subtab="migrations">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  Migrations <span id="dbMigTabCount" class="db-seg-badge">0</span>
+                </button>
+              </div>
+              <button class="btn btn-sm" id="dbRefreshBtn" title="Refresh database metadata">Refresh</button>
+              <button class="btn btn-sm" id="dbExportSchemaBtn" title="Download schema &amp; migrations JSON">Schema JSON</button>
             </div>
           </div>
 
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Database Tables</span>
-                <div class="kpi-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></div>
-              </div>
-              <div class="kpi-value" id="dbKpiTables">-</div>
-              <div class="kpi-foot">Active schema base tables</div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Total Records</span>
-                <div class="kpi-icon ok"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></div>
-              </div>
-              <div class="kpi-value" id="dbKpiRows">-</div>
-              <div class="kpi-foot">Rows across all tables</div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Flyway Migrations</span>
-                <div class="kpi-icon warn"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
-              </div>
-              <div class="kpi-value" id="dbKpiMigrations">-</div>
-              <div class="kpi-foot">Applied / total scripts</div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Latest Version</span>
-                <div class="kpi-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
-              </div>
-              <div class="kpi-value" id="dbKpiLatest">-</div>
-              <div class="kpi-foot">Current schema version</div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="toolbar">
-              <div class="chips" id="dbMigrationChips"></div>
-              <div class="status-group">
-                <select id="dbMigrationSelect" class="db-select" title="Filter tables by Flyway migration version">
+          <!-- Sub-View A: Real 2-Pane Table Editor (Left Tables Sidebar + Right Data Grid) -->
+          <div id="dbEditorPane" class="db-studio">
+            <aside class="db-sidebar">
+              <div class="db-sidebar-head">
+                <div class="db-sidebar-label">
+                  <span>TABLES</span>
+                  <span class="pill" id="dbTablesCountPill">0</span>
+                </div>
+                <select id="dbMigrationSelect" class="db-select db-sidebar-select" title="Filter tables by Flyway migration version">
                   <option value="ALL">All Migration Versions</option>
                 </select>
-                <input id="dbTableSearch" class="search-input" placeholder="Search table name..." />
+                <input id="dbTableSearch" class="search-input db-sidebar-search" placeholder="Filter tables..." />
+                <div id="dbFilterNotice" class="db-sidebar-filter-pill hidden"></div>
               </div>
-            </div>
-          </div>
+              <div class="db-table-tree" id="dbTableTree"></div>
+            </aside>
 
-          <div id="dbFilterNotice" class="filter-banner hidden"></div>
-
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-head">
-                <h3 class="card-title">Database Tables</h3>
-                <span class="pill" id="dbTablesCountPill">0 tables</span>
-              </div>
-              <div class="table-wrap" id="dbTablesTable"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3 class="card-title">Flyway Migrations History</h3>
-                <span class="pill accent" id="dbMigrationsCountPill">0 versions</span>
-              </div>
-              <div class="table-wrap" id="dbMigrationsTable"></div>
-            </div>
-          </div>
-
-          <div id="dbInspectorCard" class="card hidden" style="margin-top:18px">
-            <div class="card-head">
-              <div class="status-group">
-                <h3 class="card-title" id="dbInspectorTitle">Table Explorer</h3>
-                <span class="pill ok" id="dbInspectorCountPill">0 rows</span>
-              </div>
-              <div class="status-group">
-                <div class="chips">
-                  <button class="chip active" id="dbModeRowsBtn">Rows Data</button>
-                  <button class="chip" id="dbModeSchemaBtn">Schema Columns</button>
+            <div class="db-workspace">
+              <div class="db-grid-header">
+                <div class="status-group">
+                  <div class="db-breadcrumb" id="dbInspectorTitle">Select a table</div>
+                  <span class="pill ok" id="dbInspectorCountPill">0 rows</span>
+                  <div class="version-tags" id="dbSelectedTableVersions"></div>
                 </div>
-                <button class="btn btn-sm" id="dbExportCsvBtn">Export CSV</button>
-                <button class="btn btn-sm btn-primary" id="dbExportJsonBtn">Export JSON</button>
+                <div class="status-group">
+                  <div class="db-seg-tabs">
+                    <button class="db-seg-btn active" id="dbModeRowsBtn">Data</button>
+                    <button class="db-seg-btn" id="dbModeSchemaBtn">Definition</button>
+                  </div>
+                  <button class="btn btn-sm" id="dbExportCsvBtn" title="Export filtered rows to CSV">Export CSV</button>
+                  <button class="btn btn-sm btn-primary" id="dbExportJsonBtn" title="Export filtered rows to JSON">Export JSON</button>
+                </div>
+              </div>
+
+              <div class="db-grid-toolbar">
+                <input id="dbRowSearchInput" class="search-input" placeholder="Filter rows across columns..." style="width:270px" />
+                <div class="status-group">
+                  <span class="db-sort-hint" id="dbSortHint">Click any column header to sort</span>
+                  <select id="dbPageSizeSelect" class="db-select">
+                    <option value="25" selected>25 rows</option>
+                    <option value="50">50 rows</option>
+                    <option value="100">100 rows</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="db-grid-scroll" id="dbInspectorTable"></div>
+
+              <div class="pagination-bar" id="dbPaginationBar">
+                <span id="dbPageInfo">Page 1 of 1</span>
+                <div class="status-group">
+                  <button class="btn btn-sm" id="dbFirstPageBtn" title="First page">«</button>
+                  <button class="btn btn-sm" id="dbPrevPageBtn">← Prev</button>
+                  <button class="btn btn-sm" id="dbNextPageBtn">Next →</button>
+                  <button class="btn btn-sm" id="dbLastPageBtn" title="Last page">»</button>
+                </div>
               </div>
             </div>
-            <div class="toolbar">
-              <input id="dbRowSearchInput" class="search-input" placeholder="Search rows in this table..." style="width:280px" />
-              <div class="status-group">
-                <button class="btn btn-sm" id="dbSortDirBtn">Newest ↓</button>
-                <select id="dbPageSizeSelect" class="db-select">
-                  <option value="25" selected>25 / page</option>
-                  <option value="50">50 / page</option>
-                  <option value="100">100 / page</option>
-                </select>
+          </div>
+
+          <!-- Sub-View B: Dedicated Flyway Migrations History -->
+          <div id="dbMigrationsPane" class="card hidden">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Flyway Schema Migrations History</h3>
+                <div class="page-sub">Click "Inspect Tables" on any migration version to filter tables in the Table Editor</div>
               </div>
+              <span class="pill accent" id="dbMigrationsCountPill">0 versions</span>
             </div>
-            <div class="table-wrap" id="dbInspectorTable"></div>
-            <div class="pagination-bar" id="dbPaginationBar">
-              <span id="dbPageInfo">Page 1 of 1</span>
-              <div class="status-group">
-                <button class="btn btn-sm" id="dbPrevPageBtn">← Previous</button>
-                <button class="btn btn-sm" id="dbNextPageBtn">Next →</button>
+            <div class="table-wrap" style="max-height:620px" id="dbMigrationsTable"></div>
+          </div>
+
+          <!-- Row Inspector Drawer Modal (click any row to inspect full untruncated record & pretty JSON) -->
+          <div id="dbRowDrawerBackdrop" class="drawer-backdrop hidden">
+            <div class="drawer-panel">
+              <div class="modal-head">
+                <div>
+                  <h3 id="dbRowDrawerTitle">Row Details</h3>
+                  <div class="page-sub" id="dbRowDrawerSub">Click any value to copy</div>
+                </div>
+                <div class="status-group">
+                  <button class="btn btn-sm" id="dbCopyRowJsonBtn">Copy JSON</button>
+                  <button class="btn btn-ghost btn-sm" id="dbCloseDrawerBtn">✕</button>
+                </div>
               </div>
+              <div class="drawer-body" id="dbRowDrawerBody"></div>
             </div>
           </div>
         </section>

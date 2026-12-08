@@ -3,11 +3,12 @@ html, body { height: 100%; margin: 0; }
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .hidden { display: none !important; }
@@ -74,34 +75,55 @@ code {
   height: 36px;
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-subtle);
   background: var(--surface-2);
-  color: var(--text);
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.2s ease;
   white-space: nowrap;
   text-decoration: none;
 }
-.btn:hover { background: var(--surface-hover); border-color: var(--muted); }
+.btn:hover { background: var(--surface-hover); border-color: var(--border-hover); }
+.btn:active { transform: scale(0.98); }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn-lg { height: 42px; font-size: 14px; }
-.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.btn-sm { height: 30px; padding: 0 11px; font-size: 12px; border-radius: 8px; }
+.btn-icon {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+.btn-icon:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+.btn-icon.is-spinning .refresh-icon {
+  animation: spin 0.75s linear infinite;
+  color: var(--accent);
+}
 .btn-primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   border-color: transparent;
   color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
-.btn-primary:hover { filter: brightness(1.08); border-color: transparent; }
+.btn-primary:hover { filter: brightness(1.08); border-color: transparent; box-shadow: 0 6px 18px rgba(99, 102, 241, 0.3); }
 .btn-danger {
-  background: var(--danger-soft);
-  border-color: rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.1);
+  border-color: rgba(244, 63, 94, 0.32);
   color: var(--danger);
 }
-.btn-danger:hover { background: rgba(244, 63, 94, 0.24); border-color: var(--danger); }
+.btn-danger:hover { background: rgba(244, 63, 94, 0.2); border-color: rgba(244, 63, 94, 0.55); }
 .btn-ghost { background: transparent; border-color: transparent; }
-.btn-ghost:hover { background: var(--surface-2); border-color: var(--border); }
+.btn-ghost:hover { background: var(--surface-2); border-color: var(--border-subtle); }
 
 /* Pills & Chips */
 .pill {
@@ -150,6 +172,10 @@ code {
 @keyframes pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.85); }
+}
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 @keyframes slideIn {
   from { opacity: 0; transform: translateY(10px); }

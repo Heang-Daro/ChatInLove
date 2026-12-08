@@ -1,6 +1,6 @@
 import { createApiClient } from "./core/apiClient.js";
 import { createStore } from "./core/state.js";
-import { formatTime, initials } from "./core/formatters.js";
+import { formatClockTime, formatTime, initials } from "./core/formatters.js";
 import { createAuthService } from "./services/authService.js";
 import { createDashboardService } from "./services/dashboardService.js";
 import { createSocService } from "./services/socService.js";
@@ -144,7 +144,10 @@ function renderShellChrome(data) {
   if (avatarEl) avatarEl.textContent = initials(cu.username || cu.email);
   if (nameEl) nameEl.textContent = cu.username || "Admin";
   if (emailEl) emailEl.textContent = cu.email || "";
-  if (syncEl) syncEl.textContent = `Updated ${formatTime(data.serverTime)}`;
+  if (syncEl) {
+    syncEl.textContent = `Updated ${formatClockTime(data.serverTime)}`;
+    syncEl.title = formatTime(data.serverTime);
+  }
 
   if (socBadge) {
     const highCount = soc.highCriticalAlerts24h ?? 0;
@@ -171,6 +174,9 @@ async function loadOverview() {
   }
   if (isFetching) return;
   isFetching = true;
+  const refreshBtn = document.getElementById("refreshBtn");
+  const spinStartedAt = Date.now();
+  refreshBtn?.classList.add("is-spinning");
   try {
     const data = await dashboardService.fetchOverview();
     store.setState({ overview: data });
@@ -179,6 +185,12 @@ async function loadOverview() {
       console.error("[Dashboard] Failed to fetch overview:", err);
     }
   } finally {
+    const remainingSpinMs = Math.max(0, 420 - (Date.now() - spinStartedAt));
+    if (remainingSpinMs > 0) {
+      setTimeout(() => refreshBtn?.classList.remove("is-spinning"), remainingSpinMs);
+    } else {
+      refreshBtn?.classList.remove("is-spinning");
+    }
     isFetching = false;
   }
 }
@@ -217,15 +229,16 @@ document.getElementById("menuBtn")?.addEventListener("click", () => {
 });
 sidebarOverlayEl?.addEventListener("click", closeMobileSidebar);
 
-document.getElementById("autoRefreshBtn")?.addEventListener("click", () => {
+const autoRefreshBtn = document.getElementById("autoRefreshBtn");
+autoRefreshBtn?.addEventListener("click", () => {
   const next = !store.getState().autoRefresh;
   store.setState({ autoRefresh: next });
 
   const label = document.getElementById("autoRefreshLabel");
   const dot = document.getElementById("liveDot");
-  if (label) label.textContent = next ? "Live (10s)" : "Paused";
+  autoRefreshBtn.classList.toggle("is-paused", !next);
+  if (label) label.textContent = next ? "Live" : "Paused";
   if (dot) {
-    dot.style.color = next ? "var(--ok)" : "var(--muted)";
     dot.classList.toggle("pulse", next);
   }
   if (next) {

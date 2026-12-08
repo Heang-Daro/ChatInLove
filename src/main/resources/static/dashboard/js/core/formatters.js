@@ -23,6 +23,14 @@ export function formatTime(iso) {
   return isNaN(d.getTime()) ? escapeHtml(iso) : d.toLocaleString();
 }
 
+export function formatClockTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return isNaN(d.getTime())
+    ? escapeHtml(iso)
+    : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 export function formatUptime(sec) {
   if (sec == null) return "--";
   const d = Math.floor(sec / 86400);

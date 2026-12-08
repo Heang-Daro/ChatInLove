@@ -75,7 +75,7 @@ export function createSocView() {
         ["IP", "Reason", "Expires", "Action"],
         (soc.blockedIps || []).map((b) => [
           `<code>${escapeHtml(b.ipAddress)}</code>`,
-          `<div class="details-cell" style="max-width:200px" title="${escapeHtml(b.reason)}">${escapeHtml(b.reason)}</div>`,
+          `<div class="details-cell details-cell-compact" title="${escapeHtml(b.reason)}">${escapeHtml(b.reason)}</div>`,
           b.expiresAt ? formatTime(b.expiresAt) : `<span class="pill danger">PERMANENT</span>`,
           `<button class="btn btn-sm" data-action="unban-ip" data-ip="${escapeHtml(b.ipAddress)}">Unban</button>`
         ]),

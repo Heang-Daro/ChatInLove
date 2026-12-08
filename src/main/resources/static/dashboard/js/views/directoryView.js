@@ -25,7 +25,7 @@ export function createDirectoryView() {
       "usersTable",
       ["User", "Role", "Push Token", "Status", "Joined"],
       filtered.map((u) => [
-        `<div class="user-cell"><span class="avatar avatar-sm">${escapeHtml(initials(u.username))}</span><div><div style="font-weight:600">${escapeHtml(u.username)}</div><div class="user-cell-sub">${escapeHtml(u.email)}</div></div></div>`,
+        `<div class="user-cell"><span class="avatar avatar-sm">${escapeHtml(initials(u.username))}</span><div><div class="user-cell-name">${escapeHtml(u.username)}</div><div class="user-cell-sub">${escapeHtml(u.email)}</div></div></div>`,
         `<span class="pill ${u.role === "ADMIN" ? "accent" : ""}">${escapeHtml(u.role)}</span>`,
         u.hasFcmToken ? `<span class="pill ok">FCM Ready</span>` : `<span class="pill warn">None</span>`,
         u.online ? `<span class="pill ok"><span class="dot"></span>Online</span>` : `<span class="pill">Offline</span>`,
@@ -44,7 +44,7 @@ export function createDirectoryView() {
       "conversationsTable",
       ["Conversation", "Type", "Status", "Background", "Last Message"],
       filtered.map((c) => [
-        `<span style="font-weight:600">${escapeHtml(c.name)}</span>`,
+        `<span class="user-cell-name">${escapeHtml(c.name)}</span>`,
         `<span class="pill ${c.type === "GROUP" ? "accent" : ""}">${escapeHtml(c.type)}</span>`,
         escapeHtml(c.status),
         c.backgroundTemplate ? `<code>${escapeHtml(c.backgroundTemplate)}</code>` : "—",

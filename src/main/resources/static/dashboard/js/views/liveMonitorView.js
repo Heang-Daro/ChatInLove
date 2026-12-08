@@ -24,7 +24,7 @@ export function createLiveMonitorView() {
         "onlineUsersTable",
         ["User", "Status"],
         online.map((u) => [
-          `<div class="user-cell"><span class="avatar avatar-sm">${escapeHtml(initials(u.username))}</span><div><div style="font-weight:600">${escapeHtml(u.username)}</div><div class="user-cell-sub">${escapeHtml(u.email)}</div></div></div>`,
+          `<div class="user-cell"><span class="avatar avatar-sm">${escapeHtml(initials(u.username))}</span><div><div class="user-cell-name">${escapeHtml(u.username)}</div><div class="user-cell-sub">${escapeHtml(u.email)}</div></div></div>`,
           `<span class="pill ok"><span class="dot pulse"></span>ONLINE</span>`
         ]),
         "No users currently connected via WebSocket"
@@ -47,7 +47,7 @@ export function createLiveMonitorView() {
         "liveLocationsTable",
         ["User", "Coordinates", "Label", "Expires", "Map"],
         locs.map((l) => [
-          `<span style="font-weight:600">${escapeHtml(l.username)}</span>`,
+          `<span class="user-cell-name">${escapeHtml(l.username)}</span>`,
           `<code>${Number(l.latitude).toFixed(5)}, ${Number(l.longitude).toFixed(5)}</code>`,
           escapeHtml(l.label || "—"),
           formatTime(l.expiresAt),

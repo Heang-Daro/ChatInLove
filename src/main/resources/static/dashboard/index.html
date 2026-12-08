@@ -52,20 +52,20 @@
         <div class="form-group">
           <label for="password">Password</label>
           <div class="input-wrap">
-            <input id="password" class="input" type="password" required placeholder="Enter your password" autocomplete="current-password" style="padding-right:42px" />
-            <button type="button" class="eye-btn" id="togglePwdBtn" title="Show/Hide password">
+            <input id="password" class="input input-pwd" type="password" required placeholder="Enter your password" autocomplete="current-password" />
+            <button type="button" class="eye-btn" id="togglePwdBtn" title="Show/Hide password" aria-label="Show or hide password">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
         </div>
-        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-lg" style="width:100%">
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-lg btn-block">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span id="loginSubmitLabel">Sign In Securely</span>
         </button>
       </form>
 
       <div id="googleDivider" class="divider hidden">or continue with</div>
-      <div id="googleBtnWrap" class="hidden" style="display:flex;justify-content:center;"></div>
+      <div id="googleBtnWrap" class="hidden google-btn-wrap"></div>
     </div>
   </div>
 
@@ -123,7 +123,7 @@
             <div class="admin-email" id="adminEmail">...</div>
           </div>
         </div>
-        <button class="btn" id="logoutBtn" style="width:100%">
+        <button class="btn btn-block" id="logoutBtn" type="button">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           Sign Out
         </button>
@@ -275,7 +275,7 @@
             </div>
           </div>
 
-          <div class="card" style="margin-top:18px">
+          <div class="card">
             <div class="card-head">
               <h3 class="card-title">Security Events Audit Log</h3>
               <span class="pill" id="socEventCountPill">0 events</span>
@@ -288,7 +288,10 @@
                 <button class="chip" data-sev="MEDIUM">Medium</button>
                 <button class="chip" data-sev="LOW">Low</button>
               </div>
-              <input id="socSearchInput" class="search-input" placeholder="Search IP, email, event, path..." />
+              <div class="search-field">
+                <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="socSearchInput" class="search-input" placeholder="Search IP, email, event, path..." />
+              </div>
             </div>
             <div class="table-wrap" id="socEventsTable"></div>
           </div>
@@ -314,7 +317,7 @@
             </div>
           </div>
 
-          <div class="card" style="margin-top:18px">
+          <div class="card">
             <div class="card-head">
               <h3 class="card-title">Live Location Sharing Sessions</h3>
               <span class="pill warn" id="liveLocPill">0 active</span>
@@ -338,7 +341,10 @@
                 <button class="chip" data-uf="FCM">FCM Ready</button>
                 <button class="chip" data-uf="NO_FCM">No FCM</button>
               </div>
-              <input id="userSearchInput" class="search-input" placeholder="Search username or email..." />
+              <div class="search-field">
+                <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="userSearchInput" class="search-input" placeholder="Search username or email..." />
+              </div>
             </div>
             <div class="table-wrap" id="usersTable"></div>
           </div>
@@ -346,7 +352,10 @@
           <div class="card">
             <div class="card-head">
               <h3 class="card-title">Recent Conversations</h3>
-              <input id="convSearchInput" class="search-input" placeholder="Search conversation name..." />
+              <div class="search-field">
+                <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="convSearchInput" class="search-input" placeholder="Search conversation name..." />
+              </div>
             </div>
             <div class="table-wrap" id="conversationsTable"></div>
           </div>
@@ -387,10 +396,19 @@
                   <span>TABLES</span>
                   <span class="pill" id="dbTablesCountPill">0</span>
                 </div>
-                <select id="dbMigrationSelect" class="db-select db-sidebar-select" title="Filter tables by Flyway migration version">
-                  <option value="ALL">All Migration Versions</option>
-                </select>
-                <input id="dbTableSearch" class="search-input db-sidebar-search" placeholder="Filter tables..." />
+                <div class="db-sidebar-controls">
+                  <button type="button" id="dbMigrationPickerBtn" class="db-picker-trigger" aria-haspopup="listbox" aria-expanded="false" title="Filter tables by Flyway migration version">
+                    <span class="db-picker-trigger-main">
+                      <span class="db-picker-ver-badge" id="dbMigrationPickerBadge">ALL</span>
+                      <span class="db-picker-trigger-label" id="dbMigrationPickerLabel">All Migration Versions</span>
+                    </span>
+                    <svg class="db-picker-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="search-field">
+                    <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input id="dbTableSearch" class="search-input db-sidebar-search" placeholder="Filter tables..." />
+                  </div>
+                </div>
                 <div id="dbFilterNotice" class="db-sidebar-filter-pill hidden"></div>
               </div>
               <div class="db-table-tree" id="dbTableTree"></div>
@@ -414,14 +432,17 @@
               </div>
 
               <div class="db-grid-toolbar">
-                <input id="dbRowSearchInput" class="search-input" placeholder="Filter rows across columns..." style="width:270px" />
+                <div class="search-field db-row-search-field">
+                  <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input id="dbRowSearchInput" class="search-input db-sidebar-search" placeholder="Filter rows across columns..." />
+                </div>
                 <div class="status-group">
                   <span class="db-sort-hint" id="dbSortHint">Click any column header to sort</span>
-                  <select id="dbPageSizeSelect" class="db-select">
-                    <option value="25" selected>25 rows</option>
-                    <option value="50">50 rows</option>
-                    <option value="100">100 rows</option>
-                  </select>
+                  <div class="db-seg-tabs db-pagesize-seg" id="dbPageSizeSeg" role="group" aria-label="Rows per page">
+                    <button type="button" class="db-seg-btn active" data-page-size="25">25</button>
+                    <button type="button" class="db-seg-btn" data-page-size="50">50</button>
+                    <button type="button" class="db-seg-btn" data-page-size="100">100</button>
+                  </div>
                 </div>
               </div>
 
@@ -448,7 +469,7 @@
               </div>
               <span class="pill accent" id="dbMigrationsCountPill">0 versions</span>
             </div>
-            <div class="table-wrap" style="max-height:620px" id="dbMigrationsTable"></div>
+            <div class="table-wrap db-migrations-table-wrap" id="dbMigrationsTable"></div>
           </div>
 
           <!-- Row Inspector Drawer Modal (click any row to inspect full untruncated record & pretty JSON) -->
@@ -467,9 +488,54 @@
               <div class="drawer-body" id="dbRowDrawerBody"></div>
             </div>
           </div>
+
+          <!-- Custom Migration Versions Picker Sheet (replaces native mobile select) -->
+          <div id="dbMigrationSheetBackdrop" class="mig-sheet-backdrop hidden">
+            <div class="mig-sheet" role="dialog" aria-modal="true" aria-labelledby="dbMigrationSheetTitle">
+              <div class="mig-sheet-grabber" aria-hidden="true"></div>
+              <div class="mig-sheet-head">
+                <div class="mig-sheet-title-wrap">
+                  <h3 id="dbMigrationSheetTitle">Migration Versions</h3>
+                  <span class="pill accent" id="dbMigrationSheetCount">0</span>
+                </div>
+                <button class="btn btn-icon mig-sheet-close" id="dbMigrationSheetCloseBtn" type="button" aria-label="Close migration picker">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div class="mig-sheet-search-wrap">
+                <svg class="mig-sheet-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="dbMigrationSearchInput" class="input mig-sheet-search" placeholder="Search version (V19) or keyword..." autocomplete="off" />
+              </div>
+              <div class="mig-sheet-list" id="dbMigrationOptionList" role="listbox" aria-label="Flyway Migration Versions"></div>
+            </div>
+          </div>
         </section>
       </main>
     </div>
+
+    <!-- Mobile Bottom Navigation Bar (one-tap tab switching on phones) -->
+    <nav class="mobile-bottom-nav" aria-label="Primary mobile navigation">
+      <button type="button" class="nav-item mobile-tab-btn active" data-nav="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Overview</span>
+      </button>
+      <button type="button" class="nav-item mobile-tab-btn" data-nav="soc">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>SOC</span>
+      </button>
+      <button type="button" class="nav-item mobile-tab-btn" data-nav="live">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+        <span>Live</span>
+      </button>
+      <button type="button" class="nav-item mobile-tab-btn" data-nav="directory">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Users</span>
+      </button>
+      <button type="button" class="nav-item mobile-tab-btn" data-nav="database">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+        <span>Database</span>
+      </button>
+    </nav>
   </div>
 
   <!-- ═══ MODALS ═══════════════════════════════════════════════ -->
@@ -488,7 +554,7 @@
           <label for="mBanReason">Reason</label>
           <input id="mBanReason" class="input" placeholder="e.g. Registration spam / Abuse" />
         </div>
-        <div class="form-group" style="margin-bottom:0">
+        <div class="form-group form-group-last">
           <label for="mBanDuration">Duration</label>
           <select id="mBanDuration" class="input">
             <option value="1">1 Hour</option>
@@ -512,10 +578,10 @@
         <button class="btn btn-ghost btn-sm" data-close-modal>✕</button>
       </div>
       <div class="modal-body">
-        <p style="margin:0 0 14px;color:var(--muted);font-size:13px;">
+        <p class="modal-hint">
           Deletes non-admin accounts ending with the selected reserved/disposable domain (accounts with chat history are safely skipped).
         </p>
-        <div class="form-group" style="margin-bottom:0">
+        <div class="form-group form-group-last">
           <label for="mPurgeDomain">Spam Domain</label>
           <select id="mPurgeDomain" class="input">
             <option value="example.com">@example.com</option>
@@ -540,7 +606,7 @@
         <button class="btn btn-ghost btn-sm" data-close-modal>✕</button>
       </div>
       <div class="modal-body">
-        <p id="confirmDesc" style="margin:0;color:var(--text-soft);font-size:13.5px;"></p>
+        <p id="confirmDesc" class="confirm-desc"></p>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close-modal>Cancel</button>

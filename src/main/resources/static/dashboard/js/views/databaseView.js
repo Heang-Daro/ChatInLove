@@ -7,6 +7,10 @@ const TABLE_ICON_SVG =
   `<line x1="3" y1="9" x2="21" y2="9"/>` +
   `<line x1="9" y1="21" x2="9" y2="9"/></svg>`;
 
+const CHECK_ICON_SVG =
+  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">` +
+  `<polyline points="20 6 9 17 4 12"/></svg>`;
+
 /**
  * Supabase / DBeaver-style Database & Tables Studio view (SRP / LSP):
  * - Left tables tree sidebar with Flyway migration version filter & search
@@ -73,25 +77,111 @@ export function createDatabaseView({ databaseService, toast }) {
     document.getElementById("dbTabMigrationsBtn")?.classList.toggle("active", subTab === "migrations");
   }
 
+  function renderMigrationOptions() {
+    const listEl = document.getElementById("dbMigrationOptionList");
+    if (!listEl) return;
+
+    const migrations = overview?.migrations || [];
+    const q = (document.getElementById("dbMigrationSearchInput")?.value || "").trim().toLowerCase();
+    const items = [];
+
+    if (!q || "all migration versions".includes(q)) {
+      const isAll = selectedMigration === "ALL";
+      items.push(
+        `<button type="button" class="mig-option ${isAll ? "active" : ""}" role="option" aria-selected="${isAll}" data-mig-option="ALL">` +
+          `<span class="mig-option-left">` +
+            `<span class="mig-option-ver">ALL</span>` +
+            `<span class="mig-option-text"><span class="mig-option-desc">All Migration Versions</span></span>` +
+          `</span>` +
+          `<span class="mig-option-meta">` +
+            `<span class="mig-option-tbl">${migrations.length} versions</span>` +
+            `<span class="mig-option-check">${CHECK_ICON_SVG}</span>` +
+          `</span>` +
+        `</button>`
+      );
+    }
+
+    for (const m of migrations) {
+      const ver = String(m.version || "");
+      const desc = String(m.description || "");
+      if (q && !ver.toLowerCase().includes(q) && !desc.toLowerCase().includes(q)) {
+        continue;
+      }
+      const active = selectedMigration === m.version;
+      const countLabel = m.allTablesAffected ? "all tbl" : `${(m.affectedTables || []).length} tbl`;
+      items.push(
+        `<button type="button" class="mig-option ${active ? "active" : ""}" role="option" aria-selected="${active}" data-mig-option="${escapeHtml(ver)}">` +
+          `<span class="mig-option-left">` +
+            `<span class="mig-option-ver">${escapeHtml(ver)}</span>` +
+            `<span class="mig-option-text"><span class="mig-option-desc">${escapeHtml(desc)}</span></span>` +
+          `</span>` +
+          `<span class="mig-option-meta">` +
+            `<span class="mig-option-tbl">${escapeHtml(countLabel)}</span>` +
+            `<span class="mig-option-check">${CHECK_ICON_SVG}</span>` +
+          `</span>` +
+        `</button>`
+      );
+    }
+
+    listEl.innerHTML = items.length > 0
+      ? items.join("")
+      : `<div class="empty-state">No migration versions match "${escapeHtml(q)}"</div>`;
+  }
+
+  function openMigrationSheet() {
+    const backdrop = document.getElementById("dbMigrationSheetBackdrop");
+    const triggerBtn = document.getElementById("dbMigrationPickerBtn");
+    const searchEl = document.getElementById("dbMigrationSearchInput");
+    if (!backdrop) return;
+
+    if (searchEl) searchEl.value = "";
+    renderMigrationOptions();
+    backdrop.classList.remove("hidden");
+    triggerBtn?.setAttribute("aria-expanded", "true");
+    if (searchEl && window.innerWidth >= 768) {
+      searchEl.focus();
+    }
+  }
+
+  function closeMigrationSheet() {
+    document.getElementById("dbMigrationSheetBackdrop")?.classList.add("hidden");
+    document.getElementById("dbMigrationPickerBtn")?.setAttribute("aria-expanded", "false");
+  }
+
+  async function applyMigrationSelection(version) {
+    selectedMigration = version || "ALL";
+    renderMigrationControls();
+    renderTableTree();
+    renderMigrationsList();
+    renderSelectedTableMeta();
+    closeMigrationSheet();
+    const matching = getFilteredTables();
+    if (matching.length > 0 && !matching.some((t) => t.tableName === selectedTable)) {
+      await loadTable(matching[0].tableName, true);
+    }
+  }
+
   function renderMigrationControls() {
     const migrations = overview?.migrations || [];
-    const selectEl = document.getElementById("dbMigrationSelect");
+    const badgeEl = document.getElementById("dbMigrationPickerBadge");
+    const labelEl = document.getElementById("dbMigrationPickerLabel");
+    const sheetCountEl = document.getElementById("dbMigrationSheetCount");
     const noticeEl = document.getElementById("dbFilterNotice");
     const tabCount = document.getElementById("dbMigTabCount");
 
     if (tabCount) tabCount.textContent = String(migrations.length);
+    if (sheetCountEl) sheetCountEl.textContent = String(migrations.length);
 
-    if (selectEl) {
-      const options = [`<option value="ALL">All Migration Versions (${migrations.length})</option>`];
-      for (const m of migrations) {
-        const countLabel = m.allTablesAffected ? "all tables" : `${(m.affectedTables || []).length} tbl`;
-        options.push(
-          `<option value="${escapeHtml(m.version)}" ${selectedMigration === m.version ? "selected" : ""}>` +
-          `${escapeHtml(m.version)} · ${escapeHtml(m.description)} (${countLabel})</option>`
-        );
-      }
-      selectEl.innerHTML = options.join("");
+    if (selectedMigration === "ALL") {
+      if (badgeEl) badgeEl.textContent = "ALL";
+      if (labelEl) labelEl.textContent = `All Migration Versions (${migrations.length})`;
+    } else {
+      const mig = migrations.find((m) => m.version === selectedMigration);
+      if (badgeEl) badgeEl.textContent = selectedMigration;
+      if (labelEl) labelEl.textContent = mig?.description || selectedMigration;
     }
+
+    renderMigrationOptions();
 
     if (noticeEl) {
       if (selectedMigration === "ALL") {
@@ -100,7 +190,7 @@ export function createDatabaseView({ databaseService, toast }) {
         const mig = migrations.find((m) => m.version === selectedMigration);
         noticeEl.innerHTML =
           `<span title="${escapeHtml(mig?.description || "")}">Filtered: ${escapeHtml(selectedMigration)}</span>` +
-          `<button class="btn btn-ghost btn-sm" style="height:20px;padding:0 5px;font-size:11px" data-db-action="filter-mig" data-version="ALL">✕</button>`;
+          `<button class="btn btn-ghost btn-sm db-filter-clear-btn" type="button" data-db-action="filter-mig" data-version="ALL">✕</button>`;
         noticeEl.classList.remove("hidden");
       }
     }
@@ -508,16 +598,16 @@ export function createDatabaseView({ databaseService, toast }) {
         }
       });
 
-      document.getElementById("dbMigrationSelect")?.addEventListener("change", async (e) => {
-        selectedMigration = e.target.value || "ALL";
-        renderMigrationControls();
-        renderTableTree();
-        renderMigrationsList();
-        renderSelectedTableMeta();
-        const matching = getFilteredTables();
-        if (matching.length > 0 && !matching.some((t) => t.tableName === selectedTable)) {
-          await loadTable(matching[0].tableName, true);
-        }
+      document.getElementById("dbMigrationPickerBtn")?.addEventListener("click", openMigrationSheet);
+      document.getElementById("dbMigrationSheetCloseBtn")?.addEventListener("click", closeMigrationSheet);
+      document.getElementById("dbMigrationSheetBackdrop")?.addEventListener("click", (e) => {
+        if (e.target.id === "dbMigrationSheetBackdrop") closeMigrationSheet();
+      });
+      document.getElementById("dbMigrationSearchInput")?.addEventListener("input", renderMigrationOptions);
+      document.getElementById("dbMigrationOptionList")?.addEventListener("click", async (e) => {
+        const opt = e.target.closest("[data-mig-option]");
+        if (!opt) return;
+        await applyMigrationSelection(opt.dataset.migOption);
       });
 
       document.getElementById("dbTableSearch")?.addEventListener("input", renderTableTree);
@@ -552,8 +642,15 @@ export function createDatabaseView({ databaseService, toast }) {
         }, 300);
       });
 
-      document.getElementById("dbPageSizeSelect")?.addEventListener("change", (e) => {
-        pageSize = parseInt(e.target.value, 10) || 25;
+      document.getElementById("dbPageSizeSeg")?.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-page-size]");
+        if (!btn) return;
+        const nextSize = parseInt(btn.dataset.pageSize, 10) || 25;
+        if (nextSize === pageSize) return;
+        pageSize = nextSize;
+        document.querySelectorAll("#dbPageSizeSeg [data-page-size]").forEach((el) => {
+          el.classList.toggle("active", el === btn);
+        });
         loadTable(selectedTable, true);
       });
 
@@ -595,7 +692,10 @@ export function createDatabaseView({ databaseService, toast }) {
         toast.show("Copied full row JSON", "ok");
       });
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeRowDrawer();
+        if (e.key === "Escape") {
+          closeMigrationSheet();
+          closeRowDrawer();
+        }
       });
     },
 

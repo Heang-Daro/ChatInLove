@@ -1,8 +1,10 @@
 :root {
+  color-scheme: dark;
+
   /* Core Linear/Vercel-inspired SaaS dark theme tokens */
   --bg-canvas: #090D16;
   --bg-surface: #111827;
-  --bg-surface-elevated: #182234;
+  --bg-surface-elevated: #162032;
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-hover: rgba(255, 255, 255, 0.16);
   --text-primary: #F8FAFC;
@@ -10,30 +12,37 @@
 
   /* Semantic aliases across all dashboard views */
   --bg: var(--bg-canvas);
-  --bg-subtle: #0D1320;
+  --bg-subtle: #0C121F;
   --surface: var(--bg-surface);
-  --surface-2: #161F30;
-  --surface-hover: #1E293B;
+  --surface-2: #161F31;
+  --surface-hover: #1D283D;
   --border: var(--border-subtle);
   --border-strong: rgba(255, 255, 255, 0.14);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --text: var(--text-primary);
   --text-soft: #E2E8F0;
   --muted: var(--text-secondary);
+
   --accent: #6366F1;
   --accent-2: #8B5CF6;
   --accent-soft: rgba(99, 102, 241, 0.14);
   --ok: #10B981;
-  --ok-soft: rgba(16, 185, 129, 0.14);
+  --ok-soft: rgba(16, 185, 129, 0.12);
   --warn: #F59E0B;
-  --warn-soft: rgba(245, 158, 11, 0.14);
+  --warn-soft: rgba(245, 158, 11, 0.12);
   --danger: #F43F5E;
   --danger-soft: rgba(244, 63, 94, 0.12);
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
   --radius: 14px;
-  --sidebar-w: 248px;
+  --radius-sm: 10px;
+  --sidebar-w: 252px;
 }
 
 [data-theme="light"] {
+  color-scheme: light;
+
   --bg-canvas: #F8FAFC;
   --bg-surface: #FFFFFF;
   --bg-surface-elevated: #F1F5F9;
@@ -49,9 +58,11 @@
   --surface-hover: #E2E8F0;
   --border: var(--border-subtle);
   --border-strong: rgba(15, 23, 42, 0.14);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --text: var(--text-primary);
   --text-soft: #334155;
   --muted: var(--text-secondary);
+
   --accent: #4F46E5;
   --accent-2: #7C3AED;
   --accent-soft: rgba(79, 70, 229, 0.10);
@@ -61,5 +72,7 @@
   --warn-soft: rgba(217, 119, 6, 0.10);
   --danger: #E11D48;
   --danger-soft: rgba(225, 29, 72, 0.10);
-  --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+
+  --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.06);
+  --shadow: 0 12px 30px rgba(15, 23, 42, 0.09);
 }

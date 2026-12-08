@@ -4,6 +4,7 @@ import { formatTime, initials } from "./core/formatters.js";
 import { createAuthService } from "./services/authService.js";
 import { createDashboardService } from "./services/dashboardService.js";
 import { createSocService } from "./services/socService.js";
+import { createDatabaseService } from "./services/databaseService.js";
 import { createToast } from "./ui/toast.js";
 import { initTheme } from "./ui/theme.js";
 import { createModalController } from "./ui/modal.js";
@@ -12,6 +13,7 @@ import { createOverviewView } from "./views/overviewView.js";
 import { createSocView } from "./views/socView.js";
 import { createLiveMonitorView } from "./views/liveMonitorView.js";
 import { createDirectoryView } from "./views/directoryView.js";
+import { createDatabaseView } from "./views/databaseView.js";
 
 /**
  * Composition Root (DIP / OCP).
@@ -79,6 +81,7 @@ const apiClient = createApiClient({
 authService = createAuthService(apiClient);
 const dashboardService = createDashboardService(apiClient);
 const socService = createSocService(apiClient);
+const databaseService = createDatabaseService(apiClient);
 
 const modals = createModalController({
   socService,
@@ -92,11 +95,13 @@ loginView = createLoginView({
 });
 
 // Open/Closed Principle: register tab views here to extend the dashboard
+const databaseView = createDatabaseView({ databaseService, toast });
 const views = [
   createOverviewView(),
   createSocView(),
   createLiveMonitorView(),
-  createDirectoryView()
+  createDirectoryView(),
+  databaseView
 ];
 const viewMap = new Map(views.map((v) => [v.id, v]));
 
@@ -119,6 +124,7 @@ function switchTab(tabId) {
   views.forEach((v) => {
     document.getElementById(`tab-${v.id}`)?.classList.toggle("hidden", v.id !== tabId);
   });
+  view.onActivate?.();
   closeMobileSidebar();
 }
 
@@ -232,6 +238,9 @@ document.getElementById("autoRefreshBtn")?.addEventListener("click", () => {
 
 document.getElementById("refreshBtn")?.addEventListener("click", async () => {
   await loadOverview();
+  if (store.getState().activeTab === "database") {
+    await databaseView.refresh();
+  }
   toast.show("Dashboard refreshed", "ok");
 });
 

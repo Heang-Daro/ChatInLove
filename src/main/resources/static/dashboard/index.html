@@ -15,111 +15,53 @@
 
   <!-- ═══ LOGIN VIEW ═══════════════════════════════════════════ -->
   <div id="loginView" class="login-shell hidden">
-    <div class="login-stage">
-      <!-- Left Showcase Panel: IN LOVE Brand + Layered Security Shield -->
-      <div class="login-hero">
-        <div class="hero-emblem-wrap">
-          <span class="hero-ring hero-ring-outer" aria-hidden="true"></span>
-          <span class="hero-ring hero-ring-inner" aria-hidden="true"></span>
-          <img
-            src="/dashboard/assets/inlove-logo.png"
-            alt="ChatInLove Logo"
-            class="hero-logo-img"
-          />
-          <div class="security-shield-badge" title="Protected by ChatInLove SOC">
-            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              <path d="M9 12l2 2 4-4"/>
-            </svg>
-          </div>
-        </div>
-
-        <div class="hero-copy">
-          <div class="hero-kicker">SECURITY OPERATIONS CENTER</div>
-          <h2>ChatInLove Admin Console</h2>
-          <p>Real-time threat defense, live calls &amp; presence telemetry, and Flyway database explorer in one protected workspace.</p>
-        </div>
-
-        <div class="hero-features">
-          <div class="hero-feature">
-            <div class="hero-feature-icon danger">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            </div>
-            <div>
-              <div class="hero-feature-title">SOC Active Defense</div>
-              <div class="hero-feature-sub">WAF rate limiting, IP auto-ban &amp; @system_bot alerts</div>
-            </div>
-          </div>
-
-          <div class="hero-feature">
-            <div class="hero-feature-icon ok">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
-            </div>
-            <div>
-              <div class="hero-feature-title">Live Operations Monitor</div>
-              <div class="hero-feature-sub">WebSocket presence, audio/video calls &amp; live GPS</div>
-            </div>
-          </div>
-
-          <div class="hero-feature">
-            <div class="hero-feature-icon accent">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-            </div>
-            <div>
-              <div class="hero-feature-title">Database &amp; Migrations</div>
-              <div class="hero-feature-sub">Filter by Flyway version &amp; export CSV / JSON safely</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="hero-status-bar">
-          <span class="pill ok"><span class="dot pulse"></span>SOC Shield Active</span>
-          <span class="pill">Admin Only</span>
-          <span class="pill">TLS 1.3</span>
+    <div class="login-card">
+      <div class="hero-emblem-wrap">
+        <span class="hero-ring hero-ring-outer" aria-hidden="true"></span>
+        <span class="hero-ring hero-ring-inner" aria-hidden="true"></span>
+        <img
+          src="/dashboard/assets/inlove-logo.png"
+          alt="ChatInLove Logo"
+          class="hero-logo-img"
+        />
+        <div class="security-shield-badge" title="Protected by ChatInLove SOC">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
         </div>
       </div>
 
-      <!-- Right Panel: Admin Sign-In Form -->
-      <div class="login-card">
-        <div class="login-brand">
-          <div class="brand-logo-wrap">
-            <img src="/dashboard/assets/inlove-logo.png" alt="ChatInLove" class="brand-logo-img" />
-            <span class="brand-shield-mini" title="Secured Admin Login">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            </span>
-          </div>
-          <div>
-            <h1>Admin Sign In</h1>
-            <span>ChatInLove &amp; SOC Console</span>
+      <div class="login-brand login-brand-center">
+        <h1>Admin Sign In</h1>
+        <span>ChatInLove &amp; SOC Console</span>
+      </div>
+
+      <p class="login-hint">Sign in with your administrator account to monitor real-time calls, SOC alerts, and database tables.</p>
+      <div id="loginError" class="alert-box"></div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="email">Admin Email</label>
+          <input id="email" class="input" type="email" required placeholder="admin@gmail.com" autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <div class="input-wrap">
+            <input id="password" class="input" type="password" required placeholder="Enter your password" autocomplete="current-password" style="padding-right:42px" />
+            <button type="button" class="eye-btn" id="togglePwdBtn" title="Show/Hide password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
           </div>
         </div>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-lg" style="width:100%">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span id="loginSubmitLabel">Sign In Securely</span>
+        </button>
+      </form>
 
-        <p class="login-hint">Authenticate with your administrator account to access live monitoring, SOC controls, and database tools.</p>
-        <div id="loginError" class="alert-box"></div>
-
-        <form id="loginForm">
-          <div class="form-group">
-            <label for="email">Admin Email</label>
-            <input id="email" class="input" type="email" required placeholder="admin@gmail.com" autocomplete="email" />
-          </div>
-          <div class="form-group">
-            <label for="password">Password</label>
-            <div class="input-wrap">
-              <input id="password" class="input" type="password" required placeholder="Enter your password" autocomplete="current-password" style="padding-right:42px" />
-              <button type="button" class="eye-btn" id="togglePwdBtn" title="Show/Hide password">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
-          </div>
-          <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-lg" style="width:100%">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            Sign In Securely
-          </button>
-        </form>
-
-        <div id="googleDivider" class="divider hidden">or continue with</div>
-        <div id="googleBtnWrap" class="hidden" style="display:flex;justify-content:center;"></div>
-      </div>
+      <div id="googleDivider" class="divider hidden">or continue with</div>
+      <div id="googleBtnWrap" class="hidden" style="display:flex;justify-content:center;"></div>
     </div>
   </div>
 

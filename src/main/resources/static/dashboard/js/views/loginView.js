@@ -8,6 +8,7 @@ export function createLoginView({ authService, onAuthenticated }) {
   const emailEl = document.getElementById("email");
   const passwordEl = document.getElementById("password");
   const submitBtn = document.getElementById("loginSubmitBtn");
+  const submitLabel = document.getElementById("loginSubmitLabel");
   const togglePwdBtn = document.getElementById("togglePwdBtn");
   const googleDivider = document.getElementById("googleDivider");
   const googleBtnWrap = document.getElementById("googleBtnWrap");
@@ -56,10 +57,11 @@ export function createLoginView({ authService, onAuthenticated }) {
           googleDivider?.classList.remove("hidden");
           if (googleBtnWrap) {
             googleBtnWrap.classList.remove("hidden");
+            const btnWidth = Math.min(356, Math.max(240, window.innerWidth - 96));
             window.google.accounts.id.renderButton(googleBtnWrap, {
               theme: "filled_black",
               size: "large",
-              width: 356
+              width: btnWidth
             });
           }
         }
@@ -79,20 +81,16 @@ export function createLoginView({ authService, onAuthenticated }) {
     formEl?.addEventListener("submit", async (e) => {
       e.preventDefault();
       setError("");
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Signing in...";
-      }
+      if (submitBtn) submitBtn.disabled = true;
+      if (submitLabel) submitLabel.textContent = "Signing in...";
       try {
         await authService.loginWithPassword(emailEl.value.trim(), passwordEl.value);
         onAuthenticated?.();
       } catch (err) {
         show(err.message || "Invalid email or password.");
       } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Sign In";
-        }
+        if (submitBtn) submitBtn.disabled = false;
+        if (submitLabel) submitLabel.textContent = "Sign In Securely";
       }
     });
 

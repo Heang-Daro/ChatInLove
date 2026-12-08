@@ -28,6 +28,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -269,5 +271,28 @@ class SecurityHardeningTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\":\"" + adminAccessToken + "\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("7. Dashboard serves unified login-style app icons, web manifest, and /favicon.ico")
+    void dashboardAppIconsAndManifestAreAccessible() throws Exception {
+        mockMvc.perform(get("/favicon.ico"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/dashboard/assets/app-icon-64.png"));
+
+        mockMvc.perform(get("/dashboard/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/dashboard/assets/app-icon-64.png")))
+                .andExpect(content().string(containsString("/dashboard/assets/app-icon-192.png")))
+                .andExpect(content().string(containsString("/dashboard/manifest.webmanifest")));
+
+        mockMvc.perform(get("/dashboard/manifest.webmanifest"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/dashboard/assets/app-icon-192.png")))
+                .andExpect(content().string(containsString("/dashboard/assets/app-icon-512.png")));
+
+        mockMvc.perform(get("/dashboard/assets/app-icon-64.png")).andExpect(status().isOk());
+        mockMvc.perform(get("/dashboard/assets/app-icon-192.png")).andExpect(status().isOk());
+        mockMvc.perform(get("/dashboard/assets/app-icon-512.png")).andExpect(status().isOk());
     }
 }

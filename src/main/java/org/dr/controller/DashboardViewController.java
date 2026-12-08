@@ -14,4 +14,9 @@ public class DashboardViewController {
         response.setHeader("X-Robots-Tag", "noindex, nofollow");
         return "forward:/dashboard/index.html";
     }
+
+    @GetMapping("/favicon.ico")
+    public String favicon() {
+        return "forward:/dashboard/assets/app-icon-64.png";
+    }
 }

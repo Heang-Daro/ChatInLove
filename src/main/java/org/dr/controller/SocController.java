@@ -1,12 +1,16 @@
 package org.dr.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.dr.dto.request.BlockIpRequest;
+import org.dr.dto.request.PurgeSpamUsersRequest;
 import org.dr.model.BlockedIp;
 import org.dr.model.User;
 import org.dr.service.SocSecurityService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,7 +18,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/soc")
-@CrossOrigin("*")
+@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 public class SocController {
 
@@ -35,25 +39,17 @@ public class SocController {
     public ResponseEntity<Object> blockIp(
             @AuthenticationPrincipal User principal,
             HttpServletRequest request,
-            @RequestBody Map<String, Object> body) {
+            @Valid @RequestBody BlockIpRequest body) {
         if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         if (!socSecurityService.verifyAdminAccess(principal, request)) {
             return forbidden();
         }
 
-        String ip = body != null && body.get("ipAddress") != null ? body.get("ipAddress").toString().trim() : "";
-        if (ip.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "ipAddress is required"));
-        }
-        String reason = body.get("reason") != null ? body.get("reason").toString().trim() : "Manual ban via SOC";
-        Integer durationHours = null;
-        if (body.get("durationHours") != null && !body.get("durationHours").toString().isBlank()) {
-            try {
-                durationHours = Integer.parseInt(body.get("durationHours").toString().trim());
-            } catch (NumberFormatException ignored) {
-                durationHours = null;
-            }
-        }
+        String ip = body.ipAddress().trim();
+        String reason = (body.reason() != null && !body.reason().isBlank())
+                ? body.reason().trim()
+                : "Manual ban via SOC";
+        Integer durationHours = body.durationHours();
 
         BlockedIp saved = socSecurityService.banIp(ip, reason, principal.getEmail(), durationHours);
         return ResponseEntity.ok(Map.of(
@@ -82,13 +78,13 @@ public class SocController {
     public ResponseEntity<Object> purgeSpamUsers(
             @AuthenticationPrincipal User principal,
             HttpServletRequest request,
-            @RequestBody(required = false) Map<String, String> body) {
+            @Valid @RequestBody(required = false) PurgeSpamUsersRequest body) {
         if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         if (!socSecurityService.verifyAdminAccess(principal, request)) {
             return forbidden();
         }
-        String domain = (body != null && body.get("domain") != null && !body.get("domain").isBlank())
-                ? body.get("domain")
+        String domain = (body != null && body.domain() != null && !body.domain().isBlank())
+                ? body.domain()
                 : "example.com";
         String ip = SocSecurityService.extractClientIp(request);
         return ResponseEntity.ok(socSecurityService.purgeSpamUsersByDomain(domain, principal.getEmail(), ip));

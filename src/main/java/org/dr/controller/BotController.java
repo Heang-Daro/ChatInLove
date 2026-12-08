@@ -1,5 +1,6 @@
 package org.dr.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.dr.dto.bot.BotResponse;
@@ -7,7 +8,9 @@ import org.dr.dto.bot.BotTokenResponse;
 import org.dr.dto.bot.CreateBotRequest;
 import org.dr.dto.bot.UpdateBotSettingsRequest;
 import org.dr.model.User;
+import org.dr.model.enums.SecuritySeverity;
 import org.dr.service.BotService;
+import org.dr.service.SocSecurityService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,11 +23,11 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/bots")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class BotController {
 
     private final BotService botService;
+    private final SocSecurityService socSecurityService;
 
     @PostMapping
     public ResponseEntity<BotResponse> createBot(
@@ -56,8 +59,21 @@ public class BotController {
     @DeleteMapping("/{botId}")
     public ResponseEntity<Void> deleteBot(
             @PathVariable String botId,
-            @AuthenticationPrincipal User currentUser) {
+            @AuthenticationPrincipal User currentUser,
+            HttpServletRequest request) {
         botService.deleteBot(botId, currentUser);
+        if (currentUser != null && socSecurityService.isAdminUser(currentUser)) {
+            socSecurityService.auditAdminAction(
+                    "BOT_DELETED",
+                    currentUser.getEmail(),
+                    SocSecurityService.extractClientIp(request),
+                    "/api/bots/" + botId,
+                    "SUCCESS",
+                    "Deleted botId=" + botId,
+                    SecuritySeverity.MEDIUM,
+                    true
+            );
+        }
         return ResponseEntity.noContent().build();
     }
 }

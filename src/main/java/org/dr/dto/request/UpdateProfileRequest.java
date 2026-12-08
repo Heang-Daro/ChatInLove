@@ -1,12 +1,13 @@
 package org.dr.dto.request;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.dr.util.EmailValidation;
 
 public record UpdateProfileRequest(
         @NotBlank(message = "Email is required")
-        @Email(message = "Email should be valid")
+        @Pattern(regexp = EmailValidation.STRICT_EMAIL_REGEX, message = "Invalid email format (expected e.g. user@gmail.com)")
         String email,
 
         @NotBlank(message = "Username is required")

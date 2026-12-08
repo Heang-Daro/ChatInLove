@@ -2,6 +2,7 @@ package org.dr.config;
 
 import lombok.RequiredArgsConstructor;
 import org.dr.ws.JwtChannelInterceptor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
@@ -10,12 +11,17 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+import java.util.Arrays;
+
 @Configuration
 @EnableWebSocketMessageBroker
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtChannelInterceptor jwtChannelInterceptor;
+
+    @Value("${app.security.cors-allowed-origins:https://chartinlovebackend.onrender.com,http://localhost:2026,http://localhost:3000,http://localhost:5173,http://127.0.0.1:2026,http://127.0.0.1:5173}")
+    private String allowedOrigins;
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
@@ -37,8 +43,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        String[] origins = Arrays.stream((allowedOrigins == null ? "" : allowedOrigins).split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty() && !"*".equals(s))
+                .toArray(String[]::new);
         registry.addEndpoint("/chat")
-                .setAllowedOriginPatterns("*"); // restrict to your real origins in production
+                .setAllowedOrigins(origins);
     }
 
     @Override

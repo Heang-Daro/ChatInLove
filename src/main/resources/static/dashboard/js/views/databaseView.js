@@ -136,7 +136,7 @@ export function createDatabaseView({ databaseService, toast }) {
       const active = selectedTable === t.tableName;
       const latestVer = t.latestMigrationVersion || t.introducedInVersion || "";
       return (
-        `<button class="db-tree-item ${active ? "active" : ""}" data-db-action="browse" data-table="${escapeHtml(t.tableName)}" title="${escapeHtml(t.tableName)} (${t.columnCount} cols · ${t.sizePretty || "—"})">` +
+        `<button class="db-tree-item ${active ? "active" : ""}" data-db-action="browse" data-table="${escapeHtml(t.tableName)}" title="${escapeHtml(t.tableName)} (${Number(t.columnCount ?? 0)} cols · ${escapeHtml(t.sizePretty || "—")})">` +
           TABLE_ICON_SVG +
           `<span class="db-tree-name">${escapeHtml(t.tableName)}</span>` +
           (latestVer ? `<span class="db-tree-ver">${escapeHtml(latestVer)}</span>` : "") +

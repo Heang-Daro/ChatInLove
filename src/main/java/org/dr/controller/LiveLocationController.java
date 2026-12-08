@@ -16,7 +16,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/conversations/{conversationId}/live-locations")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class LiveLocationController {
 

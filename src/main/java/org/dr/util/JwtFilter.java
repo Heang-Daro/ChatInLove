@@ -10,6 +10,7 @@ import org.dr.model.User;
 import org.dr.repository.DeviceSessionRepository;
 import org.dr.repository.UserRepository;
 import org.dr.service.JwtService;
+import org.dr.service.SocSecurityService;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
@@ -26,6 +27,7 @@ public class JwtFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserRepository userRepository;
     private final DeviceSessionRepository deviceSessionRepository;
+    private final SocSecurityService socSecurityService;
 
     /** WebSocket/STOMP handshake endpoint. Auth happens on the STOMP CONNECT frame instead. */
     private static final String WS_HANDSHAKE_PATH = "/chat";
@@ -105,6 +107,9 @@ public class JwtFilter extends OncePerRequestFilter {
                 session.setLastActiveAt(now);
                 deviceSessionRepository.save(session);
             }
+
+            // Keep ROLE_ADMIN synchronized with ADMIN_EMAILS so URL/method RBAC works immediately
+            user = socSecurityService.syncConfiguredAdminRole(user);
 
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());

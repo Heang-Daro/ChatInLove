@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.*;
  */
 @RestController
 @RequestMapping("/api/bot-api")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class BotGatewayController {
 

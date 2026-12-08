@@ -13,6 +13,7 @@ import org.dr.model.enums.UserRole;
 import org.dr.repository.BlockedIpRepository;
 import org.dr.repository.SecurityEventRepository;
 import org.dr.repository.UserRepository;
+import org.dr.util.EmailValidation;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -43,6 +44,8 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 public class SocSecurityService {
 
     private static final Instant PERMANENT_BAN = Instant.ofEpochSecond(4102444800L); // year 2100
+    public static final int LOGIN_LOCKOUT_MAX_ATTEMPTS = 5;
+    public static final long LOGIN_LOCKOUT_DURATION_MS = 15 * 60_000L; // 15 minutes
 
     private static final Set<String> DEFAULT_BLOCKED_EMAIL_DOMAINS = Set.of(
             "example.com", "example.org", "example.net", "test.com", "invalid", "localhost",
@@ -84,6 +87,8 @@ public class SocSecurityService {
     private final Map<String, Deque<Long>> violationWindows = new ConcurrentHashMap<>();
     // email -> failed login timestamps (epoch millis)
     private final Map<String, Deque<Long>> failedLoginByEmail = new ConcurrentHashMap<>();
+    // email -> explicit lockout expiry timestamp (epoch millis)
+    private final Map<String, Long> lockedAccountsUntil = new ConcurrentHashMap<>();
     // ip -> failed login timestamps (epoch millis)
     private final Map<String, Deque<Long>> failedLoginByIp = new ConcurrentHashMap<>();
     // ip -> distinct emails failed (credential stuffing detection)
@@ -170,12 +175,18 @@ public class SocSecurityService {
             b = blockedIpRepository.save(b);
 
             String eventType = "SOC_AUTO".equals(b.getBlockedBy()) ? "IP_AUTO_BANNED" : "IP_MANUALLY_BANNED";
-            recordEventInternal(eventType, SecuritySeverity.CRITICAL, ip, null, null, null, null,
+            recordEventInternal(eventType, SecuritySeverity.CRITICAL, ip, null,
+                    "SOC_AUTO".equals(b.getBlockedBy()) ? null : b.getBlockedBy(),
+                    "/api/soc/block-ip", null,
                     "Reason: " + b.getReason() + (durationHours != null ? " (duration=" + durationHours + "h)" : " (permanent)"));
             return b;
         });
 
         log.warn("[SOC] IP {} banned by {} — reason={}", ip, entity.getBlockedBy(), entity.getReason());
+        if (!"SOC_AUTO".equals(entity.getBlockedBy())) {
+            logStructuredAdminAudit("IP_BAN", entity.getBlockedBy(), ip, "/api/soc/block-ip", "SUCCESS",
+                    "targetIp=" + ip + " reason=" + entity.getReason() + " durationHours=" + durationHours);
+        }
         return entity;
     }
 
@@ -188,11 +199,13 @@ public class SocSecurityService {
             BlockedIp entity = opt.get();
             entity.setActive(false);
             blockedIpRepository.save(entity);
-            recordEventInternal("IP_UNBANNED", SecuritySeverity.LOW, ip, null, adminActor, null, null,
+            recordEventInternal("IP_UNBANNED", SecuritySeverity.LOW, ip, null, adminActor, "/api/soc/block-ip/" + ip, null,
                     "Unbanned by " + adminActor);
             return true;
         });
         log.info("[SOC] IP {} unbanned by {}", ip, adminActor);
+        logStructuredAdminAudit("IP_UNBAN", adminActor, ip, "/api/soc/block-ip/" + ip,
+                Boolean.TRUE.equals(removed) ? "SUCCESS" : "NOT_FOUND", "targetIp=" + ip);
         return Boolean.TRUE.equals(removed);
     }
 
@@ -236,24 +249,32 @@ public class SocSecurityService {
         }
     }
 
-    // ── Brute-force Login Protection ───────────────────────────────────────────
+    // ── Brute-force Login Protection (5 failures -> 15 min lockout) ────────────
 
     public boolean isLoginAccountLocked(String normalizedEmail) {
         if (normalizedEmail == null || normalizedEmail.isBlank()) return false;
+        long now = System.currentTimeMillis();
+        Long lockedUntil = lockedAccountsUntil.get(normalizedEmail);
+        if (lockedUntil != null) {
+            if (lockedUntil > now) {
+                return true;
+            }
+            lockedAccountsUntil.remove(normalizedEmail, lockedUntil);
+        }
         Deque<Long> deque = failedLoginByEmail.get(normalizedEmail);
         if (deque == null) return false;
-        long cutoff = System.currentTimeMillis() - (10 * 60_000L);
+        long cutoff = now - LOGIN_LOCKOUT_DURATION_MS;
         synchronized (deque) {
             while (!deque.isEmpty() && deque.peekFirst() < cutoff) {
                 deque.pollFirst();
             }
-            return deque.size() >= 8;
+            return deque.size() >= LOGIN_LOCKOUT_MAX_ATTEMPTS;
         }
     }
 
     public void recordFailedLogin(String normalizedEmail, String ip, String userAgent) {
         long now = System.currentTimeMillis();
-        long cutoff = now - (10 * 60_000L);
+        long cutoff = now - LOGIN_LOCKOUT_DURATION_MS;
 
         int emailFailures = 0;
         if (normalizedEmail != null && !normalizedEmail.isBlank()) {
@@ -262,6 +283,9 @@ public class SocSecurityService {
                 while (!emailDeque.isEmpty() && emailDeque.peekFirst() < cutoff) emailDeque.pollFirst();
                 emailDeque.addLast(now);
                 emailFailures = emailDeque.size();
+            }
+            if (emailFailures >= LOGIN_LOCKOUT_MAX_ATTEMPTS) {
+                lockedAccountsUntil.put(normalizedEmail, now + LOGIN_LOCKOUT_DURATION_MS);
             }
         }
 
@@ -281,14 +305,22 @@ public class SocSecurityService {
             }
         }
 
-        if (emailFailures >= 8) {
+        if (emailFailures >= LOGIN_LOCKOUT_MAX_ATTEMPTS) {
             recordEventSafe("AUTH_BRUTE_FORCE", SecuritySeverity.HIGH, ip, null, normalizedEmail,
                     "/api/auth/login", userAgent,
-                    "Account locked for 10m after " + emailFailures + " failed login attempts");
+                    "Account locked for 15m after " + emailFailures + " failed login attempts");
+            if (isConfiguredAdminEmail(normalizedEmail)) {
+                logStructuredAdminAudit("ADMIN_LOGIN", normalizedEmail, ip, "/api/auth/login", "LOCKED",
+                        "Account locked for 15m after " + emailFailures + " failed attempts");
+            }
         } else {
             recordEventSafe("LOGIN_FAILED", SecuritySeverity.LOW, ip, null, normalizedEmail,
                     "/api/auth/login", userAgent,
                     "Failed login attempt #" + emailFailures);
+            if (isConfiguredAdminEmail(normalizedEmail)) {
+                logStructuredAdminAudit("ADMIN_LOGIN", normalizedEmail, ip, "/api/auth/login", "FAILURE",
+                        "Failed admin login attempt #" + emailFailures);
+            }
         }
 
         // Only auto-ban IP on credential stuffing (many failures across 3+ distinct accounts)
@@ -304,17 +336,64 @@ public class SocSecurityService {
     public void recordSuccessfulLogin(String normalizedEmail) {
         if (normalizedEmail != null) {
             failedLoginByEmail.remove(normalizedEmail);
+            lockedAccountsUntil.remove(normalizedEmail);
         }
+    }
+
+    public void recordSuccessfulAdminLogin(User adminUser, String provider, String ip, String userAgent) {
+        if (adminUser == null) return;
+        String email = adminUser.getEmail();
+        String path = "GOOGLE".equalsIgnoreCase(provider) ? "/api/auth/google" : "/api/auth/login";
+        recordEventSafe("ADMIN_LOGIN_SUCCESS", SecuritySeverity.LOW, ip, adminUser.getId(), email,
+                path, userAgent, "Admin authenticated via " + provider);
+        logStructuredAdminAudit("ADMIN_LOGIN", email, ip, path, "SUCCESS", "provider=" + provider);
+    }
+
+    public void auditAdminAction(String action,
+                                 String actor,
+                                 String ip,
+                                 String path,
+                                 String result,
+                                 String details,
+                                 SecuritySeverity severity,
+                                 boolean persistEvent) {
+        logStructuredAdminAudit(action, actor, ip, path, result, details);
+        if (persistEvent) {
+            recordEventSafe(action, severity != null ? severity : SecuritySeverity.LOW,
+                    ip, null, actor, path, null, details);
+        }
+    }
+
+    private void logStructuredAdminAudit(String action,
+                                         String actor,
+                                         String ip,
+                                         String path,
+                                         String result,
+                                         String details) {
+        log.info("[ADMIN_AUDIT] timestamp={} ip={} user={} action={} result={} path={} details={}",
+                Instant.now(),
+                sanitizeLogField(ip),
+                sanitizeLogField(actor),
+                sanitizeLogField(action),
+                sanitizeLogField(result),
+                sanitizeLogField(path),
+                sanitizeLogField(details));
+    }
+
+    private static String sanitizeLogField(String raw) {
+        if (raw == null || raw.isBlank()) return "-";
+        // Neutralize CR/LF/tabs to prevent log forging (CRLF injection)
+        return raw.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ').trim();
     }
 
     // ── Registration Email Validation ──────────────────────────────────────────
 
     public void validateRegistrationEmail(String normalizedEmail, String ip, String userAgent) {
+        if (!EmailValidation.isValid(normalizedEmail)) {
+            throw new IllegalArgumentException("Invalid email format (expected e.g. user@gmail.com)");
+        }
         if (!blockDisposableEmails) return;
         int atIdx = normalizedEmail.lastIndexOf('@');
-        if (atIdx < 1 || atIdx == normalizedEmail.length() - 1) {
-            throw new IllegalArgumentException("Invalid email address");
-        }
         String domain = normalizedEmail.substring(atIdx + 1).toLowerCase(Locale.ROOT);
 
         Set<String> blocked = new HashSet<>(DEFAULT_BLOCKED_EMAIL_DOMAINS);
@@ -350,6 +429,53 @@ public class SocSecurityService {
 
     // ── Admin Verification & Bootstrap ─────────────────────────────────────────
 
+    public boolean isConfiguredAdminEmail(String email) {
+        if (email == null || email.isBlank() || adminEmailsConfig == null || adminEmailsConfig.isBlank()) {
+            return false;
+        }
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        return Arrays.stream(adminEmailsConfig.split(","))
+                .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                .filter(s -> !s.isEmpty())
+                .anyMatch(normalized::equals);
+    }
+
+    /**
+     * Promotes a user to {@link UserRole#ADMIN} if their email is listed in {@code ADMIN_EMAILS},
+     * ensuring Spring Security's {@code ROLE_ADMIN} checks recognize configured admins immediately.
+     */
+    public User syncConfiguredAdminRole(User user) {
+        if (user == null || user.getRole() == UserRole.ADMIN) {
+            return user;
+        }
+        if (isConfiguredAdminEmail(user.getEmail())) {
+            User promoted = requiresNewTx().execute(status -> {
+                User fresh = userRepository.findById(user.getId()).orElse(user);
+                if (fresh.getRole() != UserRole.ADMIN) {
+                    fresh.setRole(UserRole.ADMIN);
+                    fresh = userRepository.save(fresh);
+                    log.info("[SOC] Promoted configured admin email {} to ADMIN role", fresh.getEmail());
+                }
+                return fresh;
+            });
+            return promoted != null ? promoted : user;
+        }
+        return user;
+    }
+
+    public void recordUnauthorizedAdminAccess(User principal, HttpServletRequest request) {
+        String ip = extractClientIp(request);
+        String path = request != null ? request.getRequestURI() : "/api/admin";
+        String ua = request != null ? request.getHeader("User-Agent") : null;
+        String userId = principal != null ? principal.getId() : null;
+        String email = principal != null ? principal.getEmail() : "anonymous";
+        recordEventSafe("UNAUTHORIZED_ADMIN_ACCESS", SecuritySeverity.HIGH, ip,
+                userId, email, path, ua,
+                "Non-admin user attempted to access restricted admin/SOC endpoint");
+        logStructuredAdminAudit("UNAUTHORIZED_ADMIN_ACCESS", email, ip, path, "DENIED",
+                "Blocked by RBAC (ROLE_ADMIN required)");
+    }
+
     @Transactional
     public boolean verifyAdminAccess(User principal, HttpServletRequest request) {
         if (principal == null) return false;
@@ -358,26 +484,14 @@ public class SocSecurityService {
             return true;
         }
 
-        if (adminEmailsConfig != null && !adminEmailsConfig.isBlank()) {
-            String email = fresh.getEmail() != null ? fresh.getEmail().trim().toLowerCase(Locale.ROOT) : "";
-            boolean configuredAdmin = Arrays.stream(adminEmailsConfig.split(","))
-                    .map(s -> s.trim().toLowerCase(Locale.ROOT))
-                    .filter(s -> !s.isEmpty())
-                    .anyMatch(email::equals);
-            if (configuredAdmin) {
-                fresh.setRole(UserRole.ADMIN);
-                userRepository.save(fresh);
-                log.info("[SOC] Promoted configured admin email {} to ADMIN role", fresh.getEmail());
-                return true;
-            }
+        if (isConfiguredAdminEmail(fresh.getEmail())) {
+            fresh.setRole(UserRole.ADMIN);
+            userRepository.save(fresh);
+            log.info("[SOC] Promoted configured admin email {} to ADMIN role", fresh.getEmail());
+            return true;
         }
 
-        String ip = extractClientIp(request);
-        String path = request != null ? request.getRequestURI() : "/api/dashboard";
-        String ua = request != null ? request.getHeader("User-Agent") : null;
-        recordEventSafe("UNAUTHORIZED_ADMIN_ACCESS", SecuritySeverity.HIGH, ip,
-                fresh.getId(), fresh.getEmail(), path, ua,
-                "Non-admin user attempted to access restricted dashboard/SOC endpoint");
+        recordUnauthorizedAdminAccess(fresh, request);
         return false;
     }
 
@@ -388,14 +502,7 @@ public class SocSecurityService {
     public boolean isAdminUser(User user) {
         if (user == null) return false;
         if (user.getRole() == UserRole.ADMIN) return true;
-        if (adminEmailsConfig == null || adminEmailsConfig.isBlank() || user.getEmail() == null) {
-            return false;
-        }
-        String email = user.getEmail().trim().toLowerCase(Locale.ROOT);
-        return Arrays.stream(adminEmailsConfig.split(","))
-                .map(s -> s.trim().toLowerCase(Locale.ROOT))
-                .filter(s -> !s.isEmpty())
-                .anyMatch(email::equals);
+        return isConfiguredAdminEmail(user.getEmail());
     }
 
     /**
@@ -451,9 +558,10 @@ public class SocSecurityService {
             }
         }
 
+        String details = "Purged " + deleted + " spam user(s) matching @" + normalizedDomain + " (skipped=" + skipped + ")";
         recordEventSafe("SPAM_USERS_PURGED", SecuritySeverity.MEDIUM, ip, null, adminEmail,
-                "/api/soc/purge-spam-users", null,
-                "Purged " + deleted + " spam user(s) matching @" + normalizedDomain + " (skipped=" + skipped + ")");
+                "/api/soc/purge-spam-users", null, details);
+        logStructuredAdminAudit("SPAM_USERS_PURGE", adminEmail, ip, "/api/soc/purge-spam-users", "SUCCESS", details);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("domain", normalizedDomain);
@@ -595,11 +703,13 @@ public class SocSecurityService {
 
     @Scheduled(fixedDelay = 300_000L)
     public void cleanupMemoryWindows() {
-        long cutoff = System.currentTimeMillis() - (20 * 60_000L);
+        long nowMs = System.currentTimeMillis();
+        long cutoff = nowMs - (20 * 60_000L);
         pruneMap(rateWindows, cutoff);
         pruneMap(violationWindows, cutoff);
         pruneMap(failedLoginByEmail, cutoff);
         pruneMap(failedLoginByIp, cutoff);
+        lockedAccountsUntil.entrySet().removeIf(e -> e.getValue() <= nowMs);
         failedEmailsByIp.keySet().retainAll(failedLoginByIp.keySet());
         Instant now = Instant.now();
         blockedIpCache.entrySet().removeIf(e -> e.getValue().isBefore(now));

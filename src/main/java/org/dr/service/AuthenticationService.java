@@ -21,6 +21,7 @@ import org.dr.repository.UserRepository;
 import org.dr.service.auth.AuthCommand;
 import org.dr.service.auth.AuthOutcome;
 import org.dr.service.auth.AuthProviderBridge;
+import org.dr.util.EmailValidation;
 import org.dr.util.TokenGenerator;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -124,7 +125,7 @@ public class AuthenticationService {
 
     @Transactional
     public AuthResponse refreshToken(RefreshTokenRequest request) {
-        if (!jwtService.isTokenValid(request.refreshToken())) {
+        if (!jwtService.isTokenValid(request.refreshToken()) || !jwtService.isRefreshToken(request.refreshToken())) {
             throw new InvalidCredentialsException("Invalid or expired refresh token");
         }
         String userId = jwtService.extractUserId(request.refreshToken());
@@ -153,9 +154,9 @@ public class AuthenticationService {
 
     @Transactional
     public UserResponse updateProfile(String userId, UpdateProfileRequest request) {
+        String normalizedEmail = EmailValidation.normalizeAndRequireValid(request.email());
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        String normalizedEmail = request.email().trim().toLowerCase();
         if (userRepository.existsByEmailAndIdNot(normalizedEmail, userId)) {
             throw new DuplicateResourceException("Email already registered: " + normalizedEmail);
         }

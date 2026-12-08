@@ -2,6 +2,7 @@ package org.dr.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.dr.dto.request.BatchKeyBundleRequest;
 import org.dr.dto.request.UploadE2eeKeyBundleRequest;
 import org.dr.dto.response.E2eeKeyBundleResponse;
 import org.dr.model.User;
@@ -16,7 +17,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/e2ee/keys")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class E2eeKeyController {
 
@@ -47,9 +47,8 @@ public class E2eeKeyController {
     @PostMapping("/batch")
     public ResponseEntity<List<E2eeKeyBundleResponse>> getBatchKeyBundles(
             @AuthenticationPrincipal User principal,
-            @RequestBody Map<String, List<String>> body) {
+            @Valid @RequestBody BatchKeyBundleRequest body) {
         if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        List<String> userIds = body != null ? body.get("userIds") : List.of();
-        return ResponseEntity.ok(e2eeKeyService.getKeyBundlesBatch(userIds));
+        return ResponseEntity.ok(e2eeKeyService.getKeyBundlesBatch(body.userIds()));
     }
 }

@@ -1,15 +1,19 @@
 package org.dr.service.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.exception.InvalidCredentialsException;
 import org.dr.model.User;
 import org.dr.repository.UserRepository;
+import org.dr.service.SocSecurityService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -23,6 +27,7 @@ public class GoogleAuthProviderBridge implements AuthProviderBridge {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RestTemplate restTemplate;
+    private final SocSecurityService socSecurityService;
 
     @Value("${app.oauth2.google.client-id:}")
     private String googleClientIds;
@@ -124,6 +129,15 @@ public class GoogleAuthProviderBridge implements AuthProviderBridge {
                 user = userRepository.save(user);
             }
             log.info("User logged in via GOOGLE bridge: {} (username={})", user.getEmail(), user.getUsername());
+        }
+
+        user = socSecurityService.syncConfiguredAdminRole(user);
+        if (socSecurityService.isAdminUser(user)) {
+            ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+            HttpServletRequest req = attrs != null ? attrs.getRequest() : null;
+            String ip = SocSecurityService.extractClientIp(req);
+            String ua = req != null ? req.getHeader("User-Agent") : null;
+            socSecurityService.recordSuccessfulAdminLogin(user, "GOOGLE", ip, ua);
         }
 
         return new AuthOutcome(user, isNewUser);

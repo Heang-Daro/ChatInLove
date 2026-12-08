@@ -3,6 +3,7 @@ package org.dr.controller;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.dr.model.User;
+import org.dr.model.enums.SecuritySeverity;
 import org.dr.service.AdminDatabaseService;
 import org.dr.service.SocSecurityService;
 import org.springframework.http.ContentDisposition;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,7 +24,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/admin/database")
-@CrossOrigin("*")
+@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 public class AdminDatabaseController {
 
@@ -50,7 +52,18 @@ public class AdminDatabaseController {
             @RequestParam(defaultValue = "desc") String sortDir) {
         ResponseEntity<Object> guard = checkAdmin(principal, request);
         if (guard != null) return guard;
-        return ResponseEntity.ok(adminDatabaseService.getTableData(tableName, page, size, search, sortBy, sortDir));
+        Map<String, Object> data = adminDatabaseService.getTableData(tableName, page, size, search, sortBy, sortDir);
+        socSecurityService.auditAdminAction(
+                "DATABASE_TABLE_READ",
+                principal.getEmail(),
+                SocSecurityService.extractClientIp(request),
+                "/api/admin/database/tables/" + tableName + "/rows",
+                "SUCCESS",
+                "page=" + page + " size=" + size,
+                SecuritySeverity.LOW,
+                false
+        );
+        return ResponseEntity.ok(data);
     }
 
     @GetMapping("/tables/{tableName}/export")

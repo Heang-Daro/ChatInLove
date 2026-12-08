@@ -20,7 +20,6 @@ import java.nio.file.Paths;
 @RequestMapping("/api/media")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin("*")
 public class MediaStreamingController {
 
     private final MediaUploadSessionRepository sessionRepo;

@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.dr.service.SocSecurityService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -20,6 +21,18 @@ import java.io.IOException;
 public class SecurityRateLimitFilter extends OncePerRequestFilter {
 
     private final SocSecurityService socSecurityService;
+
+    @Value("${app.security.rate-limit.login-max-attempts:5}")
+    private int loginMaxAttempts = 5;
+
+    @Value("${app.security.rate-limit.login-window-seconds:60}")
+    private long loginWindowSeconds = 60L;
+
+    @Value("${app.security.rate-limit.admin-max-requests:60}")
+    private int adminMaxRequests = 60;
+
+    @Value("${app.security.rate-limit.admin-window-seconds:60}")
+    private long adminWindowSeconds = 60L;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -57,11 +70,21 @@ public class SecurityRateLimitFilter extends OncePerRequestFilter {
                 return;
             }
         } else if ("POST".equalsIgnoreCase(method)
-                && ("/api/auth/login".equals(path) || "/api/auth/google".equals(path))) {
+                && ("/api/auth/login".equals(path) || "/api/auth/google".equals(path) || "/login".equals(path))) {
+            // Brute-force protection: max 5 login attempts per minute per IP
             if (!socSecurityService.allowRequest("login", ip, path, userAgent,
-                    60, 300L, "AUTH_RATE_LIMIT_EXCEEDED", 40, 1)) {
+                    loginMaxAttempts, loginWindowSeconds, "AUTH_RATE_LIMIT_EXCEEDED", 20, 1)) {
                 writeJsonError(response, 429, "TOO_MANY_REQUESTS",
-                        "Too many login attempts. Please try again later.", 300);
+                        "Too many login attempts. Please try again in 1 minute.", (int) loginWindowSeconds);
+                return;
+            }
+        } else if (path.startsWith("/admin/") || path.equals("/admin")
+                || path.startsWith("/api/admin/") || path.startsWith("/api/soc/") || path.startsWith("/api/dashboard/")) {
+            // Dedicated rate limit for admin/SOC/dashboard endpoints
+            if (!socSecurityService.allowRequest("admin", ip, path, userAgent,
+                    adminMaxRequests, adminWindowSeconds, "ADMIN_RATE_LIMIT_EXCEEDED", 15, 1)) {
+                writeJsonError(response, 429, "TOO_MANY_REQUESTS",
+                        "Admin endpoint rate limit exceeded. Please slow down.", (int) adminWindowSeconds);
                 return;
             }
         } else if ("POST".equalsIgnoreCase(method) && "/api/auth/refresh".equals(path)) {

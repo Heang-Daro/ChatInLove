@@ -51,7 +51,7 @@ export function createLiveMonitorView() {
           `<code>${Number(l.latitude).toFixed(5)}, ${Number(l.longitude).toFixed(5)}</code>`,
           escapeHtml(l.label || "—"),
           formatTime(l.expiresAt),
-          `<a class="btn btn-sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${encodeURIComponent(l.latitude)},${encodeURIComponent(l.longitude)}">Map ↗</a>`
+          `<a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${encodeURIComponent(l.latitude)},${encodeURIComponent(l.longitude)}">Map ↗</a>`
         ]),
         "No active live location sharing sessions"
       );

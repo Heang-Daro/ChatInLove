@@ -21,7 +21,6 @@ import java.io.IOException;
 @RequestMapping("/api/media/uploads")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin("*")
 public class ChunkedUploadController {
 
     private final ChunkedUploadService uploadService;

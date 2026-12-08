@@ -268,15 +268,16 @@ public class AdminDatabaseService {
             }
         }
 
-        socSecurityService.recordEventSafe(
+        String exportDetails = "Exported " + rows.size() + " row(s) from table '" + tableName + "' as " + ext.toUpperCase(Locale.ROOT);
+        socSecurityService.auditAdminAction(
                 "DATABASE_DATA_EXPORTED",
-                SecuritySeverity.MEDIUM,
-                clientIp,
-                null,
                 adminEmail,
+                clientIp,
                 "/api/admin/database/tables/" + tableName + "/export",
-                null,
-                "Exported " + rows.size() + " row(s) from table '" + tableName + "' as " + ext.toUpperCase(Locale.ROOT)
+                "SUCCESS",
+                exportDetails,
+                SecuritySeverity.MEDIUM,
+                true
         );
 
         return new ExportPayload(filename, contentType, contentBytes);
@@ -287,15 +288,15 @@ public class AdminDatabaseService {
         try {
             byte[] bytes = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(overview);
             String filename = "chatinlove_schema_migrations_" + Instant.now().toString().replaceAll("[:.]", "-") + ".json";
-            socSecurityService.recordEventSafe(
+            socSecurityService.auditAdminAction(
                     "DATABASE_SCHEMA_EXPORTED",
-                    SecuritySeverity.LOW,
-                    clientIp,
-                    null,
                     adminEmail,
+                    clientIp,
                     "/api/admin/database/migrations/export",
-                    null,
-                    "Exported database schema and Flyway migration history snapshot"
+                    "SUCCESS",
+                    "Exported database schema and Flyway migration history snapshot",
+                    SecuritySeverity.LOW,
+                    true
             );
             return new ExportPayload(filename, "application/json; charset=UTF-8", bytes);
         } catch (Exception e) {
@@ -712,9 +713,18 @@ public class AdminDatabaseService {
 
     private static String escapeCsv(String value) {
         if (value == null) return "";
-        boolean needsQuotes = value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r");
-        if (!needsQuotes) return value;
-        return "\"" + value.replace("\"", "\"\"") + "\"";
+        String safe = value;
+        // Mitigate spreadsheet formula injection when CSV is opened in Excel/LibreOffice
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r'
+                    || (first == '-' && (safe.length() == 1 || !Character.isDigit(safe.charAt(1))))) {
+                safe = "'" + safe;
+            }
+        }
+        boolean needsQuotes = safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r");
+        if (!needsQuotes) return safe;
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private static String quoteIdent(String identifier, boolean isPostgres) {

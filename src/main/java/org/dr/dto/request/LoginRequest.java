@@ -1,12 +1,13 @@
 package org.dr.dto.request;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
+import org.dr.util.EmailValidation;
 
 public record LoginRequest(
         String provider,
 
-        @Email(message = "Email should be valid")
+        @Pattern(regexp = EmailValidation.OPTIONAL_STRICT_EMAIL_REGEX, message = "Invalid email format (expected e.g. user@gmail.com)")
         String email,
 
         String password,

@@ -32,7 +32,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class AuthController {
     private final AuthenticationService authService;
@@ -152,7 +151,7 @@ public class AuthController {
     @PutMapping("/devices/location")
     public ResponseEntity<Void> updateDeviceLocation(@AuthenticationPrincipal User user,
             HttpServletRequest request,
-            @RequestBody(required = false) DeviceLocationRequest location) {
+            @Valid @RequestBody(required = false) DeviceLocationRequest location) {
         String sessionId = extractSessionId(request);
         if (sessionId == null) return ResponseEntity.noContent().build();
         deviceSessionService.updateLocation(user.getId(), sessionId, location, request);

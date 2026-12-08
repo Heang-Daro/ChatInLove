@@ -1,13 +1,14 @@
 package org.dr.dto.request;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.dr.util.EmailValidation;
 
 public record RegisterRequest(
         String provider,
 
-        @Email(message = "Email should be valid")
+        @Pattern(regexp = EmailValidation.OPTIONAL_STRICT_EMAIL_REGEX, message = "Invalid email format (expected e.g. user@gmail.com)")
         String email,
 
         @Size(min = 2, max = 50, message = "Username must be between 2 and 50 characters")

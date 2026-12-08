@@ -1,5 +1,6 @@
 package org.dr.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.dto.request.AcceptCallRequest;
@@ -29,7 +30,6 @@ import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/calls")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 @Slf4j
 public class CallController {
@@ -99,7 +99,7 @@ public class CallController {
      */
     @PostMapping("/accept/{sessionId}")
     public ResponseEntity<Map<String, Object>> acceptCall(@PathVariable String sessionId,
-                                                          @RequestBody(required = false) AcceptCallRequest request,
+                                                          @Valid @RequestBody(required = false) AcceptCallRequest request,
                                                           @AuthenticationPrincipal User user) {
         if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         String calleeId = user.getId();
@@ -154,7 +154,7 @@ public class CallController {
      */
     @PostMapping("/{id}/answer-and-end-current")
     public ResponseEntity<Map<String, Object>> answerAndEndCurrent(@PathVariable("id") String sessionId,
-                                                                   @RequestBody(required = false) AcceptCallRequest request,
+                                                                   @Valid @RequestBody(required = false) AcceptCallRequest request,
                                                                    @AuthenticationPrincipal User user) {
         return acceptCall(sessionId, request, user);
     }

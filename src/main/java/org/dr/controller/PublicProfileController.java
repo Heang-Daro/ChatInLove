@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.*;
  */
 @RestController
 @RequestMapping("/api/public/profiles")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class PublicProfileController {
 

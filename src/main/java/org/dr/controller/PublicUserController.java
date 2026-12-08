@@ -19,7 +19,6 @@ import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/users")
-@CrossOrigin("*")
 @RequiredArgsConstructor
 public class PublicUserController {
 

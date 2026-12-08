@@ -8,6 +8,7 @@ import org.dr.exception.InvalidCredentialsException;
 import org.dr.model.User;
 import org.dr.repository.UserRepository;
 import org.dr.service.SocSecurityService;
+import org.dr.util.EmailValidation;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -29,14 +30,11 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
 
     @Override
     public AuthOutcome authenticate(AuthCommand command) {
-        if (command.email() == null || command.email().isBlank()) {
-            throw new IllegalArgumentException("Email is required");
-        }
+        String normalizedEmail = EmailValidation.normalizeAndRequireValid(command.email());
         if (command.password() == null || command.password().isBlank()) {
             throw new IllegalArgumentException("Password is required");
         }
 
-        String normalizedEmail = command.email().trim().toLowerCase();
         HttpServletRequest request = currentRequest();
         String ip = SocSecurityService.extractClientIp(request);
         String ua = request != null ? request.getHeader("User-Agent") : null;
@@ -74,6 +72,10 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
         }
 
         socSecurityService.recordSuccessfulLogin(normalizedEmail);
+        user = socSecurityService.syncConfiguredAdminRole(user);
+        if (socSecurityService.isAdminUser(user)) {
+            socSecurityService.recordSuccessfulAdminLogin(user, "LOCAL", ip, ua);
+        }
         log.info("User logged in (LOCAL): {}", user.getEmail());
         return new AuthOutcome(user, false);
     }

@@ -2,6 +2,7 @@ package org.dr.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -22,5 +23,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/uploads/**")
                 .addResourceLocations("file:" + location)
                 .setCachePeriod(86400);
+        registry.addResourceHandler("/dashboard/**")
+                .addResourceLocations("classpath:/static/dashboard/")
+                .setCacheControl(CacheControl.noStore().mustRevalidate());
     }
 }

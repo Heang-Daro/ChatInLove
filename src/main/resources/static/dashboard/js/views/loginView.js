@@ -13,6 +13,8 @@ export function createLoginView({ authService, onAuthenticated }) {
   const googleDivider = document.getElementById("googleDivider");
   const googleBtnWrap = document.getElementById("googleBtnWrap");
 
+  const STRICT_EMAIL_REGEX = /^(?!.*\.\.)(?=.{3,254}$)[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+
   function setError(message) {
     if (!errorEl) return;
     if (message) {
@@ -81,10 +83,16 @@ export function createLoginView({ authService, onAuthenticated }) {
     formEl?.addEventListener("submit", async (e) => {
       e.preventDefault();
       setError("");
+      const email = (emailEl?.value || "").trim();
+      if (!STRICT_EMAIL_REGEX.test(email)) {
+        setError("Invalid email format (expected e.g. user@gmail.com).");
+        emailEl?.focus();
+        return;
+      }
       if (submitBtn) submitBtn.disabled = true;
       if (submitLabel) submitLabel.textContent = "Signing in...";
       try {
-        await authService.loginWithPassword(emailEl.value.trim(), passwordEl.value);
+        await authService.loginWithPassword(email, passwordEl.value);
         onAuthenticated?.();
       } catch (err) {
         show(err.message || "Invalid email or password.");

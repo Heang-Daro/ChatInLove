@@ -30,7 +30,6 @@ import java.time.OffsetDateTime;
 @RequestMapping("/api/conversations")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin("*")
 public class ConversationController {
     private final ConversationService conversationService;
     private final MessageService messageService;
@@ -141,7 +140,7 @@ public class ConversationController {
     public ResponseEntity<ConversationMemberResponse> updateMemberPermissions(@PathVariable String id,
             @PathVariable String memberUserId,
             @AuthenticationPrincipal User user,
-            @RequestBody(required = false) UpdateMemberPermissionsRequest request) {
+            @Valid @RequestBody(required = false) UpdateMemberPermissionsRequest request) {
         return ResponseEntity.ok(
                 conversationService.updateMemberPermissions(id, user.getId(), memberUserId, request));
     }

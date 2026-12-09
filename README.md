@@ -635,6 +635,20 @@ docker run --rm -p 2026:2026 \
   chat-love-in
 ```
 
+### Runtime security controls (STOMP, E2EE, and signaling)
+
+The controls below start in safe rollout mode (`log` / `false`) so legacy clients are not broken while warnings are audited in logs. Set them to `enforce` / `true` once all active clients are upgraded:
+
+| Property (`application.properties`) | Environment variable | Default | Behavior |
+| --- | --- | --- | --- |
+| `app.ws.subscribe-authz.mode` | `APP_WS_SUBSCRIBE_AUTHZ_MODE` | `log` | `off \| log \| enforce` for default-deny STOMP `SUBSCRIBE` authorization (`/user/queue/**`, active-member `/topic/conversations/{id}*`, call participant `/topic/call/{sessionId}`, and `/topic/presence`). |
+| `app.ws.presence-topic.allow-all` | `APP_WS_PRESENCE_TOPIC_ALLOW_ALL` | `true` | Allows `/topic/presence` subscriptions for any authenticated user when `true`. |
+| `app.e2ee.enforce` | `APP_E2EE_ENFORCE` | `false` | When `true`, rejects unencrypted non-bot `TEXT`, `IMAGE`, and `VIDEO` messages (and unallowed algorithms) with HTTP `400` `{"error":"E2EE_REQUIRED",...}`. Downgrading an encrypted message during `editMessage` is always rejected. |
+| `app.e2ee.allowed-algorithms` | `APP_E2EE_ALLOWED_ALGORITHMS` | `X25519-AES-GCM` | Comma-separated allowlist of accepted `encryptionAlgorithm` values. |
+| `app.signal.mode` | `APP_SIGNAL_MODE` | `log` | `off \| log \| enforce` for `/app/signal/{targetUserId}` relay allowlist and shared-accepted-conversation (`canSignal`) checks. Server-only types (`INCOMING_CALL`, `CANCEL_RINGING`, `GROUP_CALL_STARTED`, `CALL_SESSION_CREATED`, `CALLEE_RINGING`, etc.) are always blocked from client relays. |
+| `app.signal.relay-allowlist` | `APP_SIGNAL_RELAY_ALLOWLIST` | `ICE_CANDIDATE,ice-candidate,CALL_ICE_CANDIDATE,CANDIDATE,CALL_MUTE,CALL_VIDEO_TOGGLE,CALL_RINGING,ping,end-call` | Comma-separated allowlist for client-relayed `default` signal types. |
+| `app.signal.key-sync-max-per-minute` | `APP_SIGNAL_KEY_SYNC_MAX_PER_MINUTE` | `5` | Per-user 60-second sliding limit for self-only `E2EE_KEY_SYNC_REQUEST` and `E2EE_KEY_SYNC_BUNDLE` relays. |
+
 Run the automated tests with:
 
 ```bash

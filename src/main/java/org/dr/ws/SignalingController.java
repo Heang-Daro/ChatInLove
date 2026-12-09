@@ -6,10 +6,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.response.*;
 import org.dr.model.CallSession;
+import org.dr.model.ConversationMember;
 import org.dr.model.GroupCallSession;
 import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.MessageType;
 import org.dr.repository.CallSessionRepository;
+import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.UserRepository;
 import org.dr.service.CallPolicyService;
@@ -17,6 +19,7 @@ import org.dr.service.CallSessionRegistry;
 import org.dr.service.FcmService;
 import org.dr.service.MessageService;
 import org.dr.service.PresenceService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -27,20 +30,44 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @Controller
 @RequiredArgsConstructor
 @Slf4j
 public class SignalingController {
 
+    private static final Set<String> SERVER_ONLY_RELAY_TYPES = Set.of(
+            "INCOMING_CALL",
+            "CANCEL_RINGING",
+            "GROUP_CALL_STARTED",
+            "CALL_SESSION_CREATED",
+            "CALLEE_RINGING",
+            "CALL_TAKEOVER_REQUEST",
+            "CALL_TAKEOVER_PENDING",
+            "CALL_TAKEOVER_RESULT",
+            "CALL_ANSWER_REJECTED",
+            "CALL_REJECTED_BUSY",
+            "CALL_MERGED_ACTIVE",
+            "CALL_HEARTBEAT_EXPIRED",
+            "CALL_STILL_ACTIVE"
+    );
+
     private final SimpMessagingTemplate messaging;
     private final CallSessionRepository callSessionRepository;
     private final ConversationRepository conversationRepository;
+    private final ConversationMemberRepository conversationMemberRepository;
     private final UserRepository userRepository;
     private final CallPolicyService callPolicyService;
     private final CallSessionRegistry callSessionRegistry;
@@ -48,6 +75,18 @@ public class SignalingController {
     private final FcmService fcmService;
     private final MessageService messageService;
     private final ObjectMapper objectMapper;
+
+    @Value("${app.signal.mode:log}")
+    private String signalMode = "log";
+
+    @Value("${app.signal.relay-allowlist:ICE_CANDIDATE,ice-candidate,CALL_ICE_CANDIDATE,CANDIDATE,CALL_MUTE,CALL_VIDEO_TOGGLE,CALL_RINGING,ping,end-call}")
+    private String relayAllowlistRaw =
+            "ICE_CANDIDATE,ice-candidate,CALL_ICE_CANDIDATE,CANDIDATE,CALL_MUTE,CALL_VIDEO_TOGGLE,CALL_RINGING,ping,end-call";
+
+    @Value("${app.signal.key-sync-max-per-minute:5}")
+    private int keySyncMaxPerMinute = 5;
+
+    private final Map<String, Deque<Instant>> keySyncRateWindows = new ConcurrentHashMap<>();
 
     // ── 1-to-1 signaling ─────────────────────────────────────────────────────
 
@@ -67,19 +106,161 @@ public class SignalingController {
         String callerDeviceId = extractDeviceId(payload, websocketSessionId);
         payload.put("fromUserId", callerId);
 
-        String msgType = payload.getOrDefault("type", "UNKNOWN").toString();
+        String msgType = payload.getOrDefault("type", "UNKNOWN").toString().trim();
         log.debug("[Signal] {} {} → {}", msgType, callerId, targetUserId);
 
+        if (isServerOriginatedOnly(msgType)) {
+            log.warn("[Signal] Blocked server-only signal type={} attempted by user={} toward target={}",
+                    msgType, callerId, targetUserId);
+            return;
+        }
+
         switch (msgType) {
-            case "CALL_OFFER" -> handleCallOffer(callerId, callerDeviceId, targetUserId, payload);
+            case "CALL_OFFER" -> {
+                if (!checkSignalPermission(msgType, callerId, targetUserId)) {
+                    return;
+                }
+                handleCallOffer(callerId, callerDeviceId, targetUserId, payload);
+            }
             case "CALL_ANSWER" -> handleCallAnswer(callerId, callerDeviceId, websocketSessionId, targetUserId, payload);
             case "CALL_REJECT" -> handleCallReject(callerId, callerDeviceId, websocketSessionId, targetUserId, payload);
             case "CALL_TAKEOVER_RESPONSE" -> handleTakeoverResponse(callerId, callerDeviceId, payload);
             case "CALL_CANCEL", "CALL_HANGUP", "CALL_ENDED" -> handleCallEnd(callerId, targetUserId, payload);
             case "CALL_HEARTBEAT" -> handleHeartbeat(callerId, websocketSessionId, payload);
-            case "CALL_RENEGOTIATE" -> messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
-            default -> messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
+            case "CALL_RENEGOTIATE" -> {
+                if (!checkSignalPermission(msgType, callerId, targetUserId)) {
+                    return;
+                }
+                messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
+            }
+            case "E2EE_KEY_SYNC_REQUEST", "E2EE_KEY_SYNC_BUNDLE" ->
+                    handleSelfKeySyncRelay(callerId, targetUserId, msgType, payload);
+            default -> handleAllowlistedRelay(callerId, targetUserId, msgType, payload);
         }
+    }
+
+    private void handleSelfKeySyncRelay(String callerId,
+                                        String targetUserId,
+                                        String msgType,
+                                        Map<String, Object> payload) {
+        if (!callerId.equals(targetUserId)) {
+            log.warn("[Signal] Blocked cross-user {} attempt from {} to {}", msgType, callerId, targetUserId);
+            return;
+        }
+        if (!allowKeySyncWithinRateLimit(callerId)) {
+            log.warn("[Signal] Rate-limited {} for user={} (limit={}/min)", msgType, callerId, keySyncMaxPerMinute);
+            return;
+        }
+        messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
+    }
+
+    private void handleAllowlistedRelay(String callerId,
+                                        String targetUserId,
+                                        String msgType,
+                                        Map<String, Object> payload) {
+        String mode = normalizeSignalMode(signalMode);
+        if ("off".equals(mode)) {
+            messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
+            return;
+        }
+
+        boolean allowlisted = parseRelayAllowlist().contains(msgType);
+        boolean permitted = canSignal(callerId, targetUserId);
+
+        if (!allowlisted || !permitted) {
+            if ("enforce".equals(mode)) {
+                log.warn("[Signal] Rejected relay type={} from={} to={} (allowlisted={}, canSignal={})",
+                        msgType, callerId, targetUserId, allowlisted, permitted);
+                return;
+            }
+            log.warn("[Signal][DRY-RUN] Would reject relay type={} from={} to={} (allowlisted={}, canSignal={})",
+                    msgType, callerId, targetUserId, allowlisted, permitted);
+        }
+        messaging.convertAndSendToUser(targetUserId, "/queue/signal", payload);
+    }
+
+    private boolean checkSignalPermission(String msgType, String callerId, String targetUserId) {
+        String mode = normalizeSignalMode(signalMode);
+        if ("off".equals(mode) || canSignal(callerId, targetUserId)) {
+            return true;
+        }
+        if ("enforce".equals(mode)) {
+            log.warn("[Signal] Rejected {} from {} to {}: no shared ACCEPTED conversation",
+                    msgType, callerId, targetUserId);
+            return false;
+        }
+        log.warn("[Signal][DRY-RUN] Would reject {} from {} to {}: no shared ACCEPTED conversation",
+                msgType, callerId, targetUserId);
+        return true;
+    }
+
+    /**
+     * Authorizes 1:1 signaling between {@code callerId} and {@code targetUserId}.
+     * Allowed for self multi-device sync or peers sharing an active ACCEPTED conversation.
+     * Note: a user-to-user block feature does not exist in this backend yet; integrate block checks here when added.
+     */
+    boolean canSignal(String callerId, String targetUserId) {
+        if (callerId == null || callerId.isBlank() || targetUserId == null || targetUserId.isBlank()) {
+            return false;
+        }
+        if (callerId.equals(targetUserId)) {
+            return true;
+        }
+        return conversationMemberRepository.existsSharedAcceptedConversation(callerId, targetUserId);
+    }
+
+    private boolean allowKeySyncWithinRateLimit(String userId) {
+        int limit = keySyncMaxPerMinute > 0 ? keySyncMaxPerMinute : 5;
+        Instant now = Instant.now();
+        Instant cutoff = now.minusSeconds(60);
+        Deque<Instant> window = keySyncRateWindows.computeIfAbsent(userId, k -> new ArrayDeque<>());
+        synchronized (window) {
+            while (!window.isEmpty() && window.peekFirst().isBefore(cutoff)) {
+                window.pollFirst();
+            }
+            if (window.size() >= limit) {
+                return false;
+            }
+            window.addLast(now);
+            return true;
+        }
+    }
+
+    private boolean isServerOriginatedOnly(String msgType) {
+        return msgType != null && SERVER_ONLY_RELAY_TYPES.contains(msgType.toUpperCase(Locale.ROOT));
+    }
+
+    private Set<String> parseRelayAllowlist() {
+        if (relayAllowlistRaw == null || relayAllowlistRaw.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(relayAllowlistRaw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toSet());
+    }
+
+    private static String normalizeSignalMode(String rawMode) {
+        if (rawMode == null || rawMode.isBlank()) {
+            return "log";
+        }
+        String normalized = rawMode.trim().toLowerCase(Locale.ROOT);
+        return switch (normalized) {
+            case "off", "log", "enforce" -> normalized;
+            default -> "log";
+        };
+    }
+
+    void setSignalMode(String signalMode) {
+        this.signalMode = signalMode;
+    }
+
+    void setRelayAllowlistRaw(String relayAllowlistRaw) {
+        this.relayAllowlistRaw = relayAllowlistRaw;
+    }
+
+    void setKeySyncMaxPerMinute(int keySyncMaxPerMinute) {
+        this.keySyncMaxPerMinute = keySyncMaxPerMinute;
     }
 
     // ── CALL_OFFER ────────────────────────────────────────────────────────────
@@ -408,6 +589,11 @@ public class SignalingController {
         }
 
         String callerId = principal.getName();
+        if (conversationId == null || conversationId.isBlank()
+                || !conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(conversationId, callerId)) {
+            log.warn("[Signal] Dropped group signal from non-member user={} on conversation={}", callerId, conversationId);
+            return;
+        }
         String callerDeviceId = extractDeviceId(payload, websocketSessionId);
         payload.put("fromUserId", callerId);
         payload.put("conversationId", conversationId);
@@ -555,14 +741,13 @@ public class SignalingController {
     private void broadcastToGroupMembers(String conversationId, String senderUserId, Map<String, Object> payload) {
         messaging.convertAndSend("/topic/conversations/" + conversationId + "/call", payload);
 
-        var conv = conversationRepository.findById(conversationId).orElse(null);
-        if (conv != null && conv.getMembers() != null) {
-            for (var member : conv.getMembers()) {
-                if (member.getLeftAt() != null || member.getUser() == null) continue;
-                String memberId = member.getUser().getId();
-                if (memberId.equals(senderUserId)) continue;
-                messaging.convertAndSendToUser(memberId, "/queue/signal", payload);
-            }
+        List<ConversationMember> members =
+                conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
+        for (var member : members) {
+            if (member.getLeftAt() != null || member.getUser() == null) continue;
+            String memberId = member.getUser().getId();
+            if (memberId.equals(senderUserId)) continue;
+            messaging.convertAndSendToUser(memberId, "/queue/signal", payload);
         }
     }
 
@@ -604,14 +789,16 @@ public class SignalingController {
                                       String callSessionId,
                                       String callType) {
         var conv = conversationRepository.findById(conversationId).orElse(null);
-        if (conv == null || conv.getMembers() == null) return;
+        if (conv == null) return;
 
         var callerOpt = userRepository.findById(callerId);
         String callerName = callerOpt.map(u -> u.getUsername()).orElse(callerId);
         String callerAvatar = callerOpt.map(u -> u.getProfileImageUrl()).orElse(null);
         String groupName = conv.getName();
 
-        for (var member : conv.getMembers()) {
+        List<ConversationMember> members =
+                conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
+        for (var member : members) {
             if (member.getLeftAt() != null || member.getUser() == null) continue;
             String memberId = member.getUser().getId();
             if (memberId.equals(callerId)) continue;

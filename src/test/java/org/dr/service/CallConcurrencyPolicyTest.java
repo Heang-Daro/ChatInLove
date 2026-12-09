@@ -1,13 +1,24 @@
 package org.dr.service;
 
 import org.dr.dto.response.*;
+import org.dr.exception.UnauthorizedException;
 import org.dr.model.CallSession;
+import org.dr.model.Conversation;
+import org.dr.model.ConversationMember;
 import org.dr.model.GroupCallSession;
+import org.dr.model.User;
 import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
+import org.dr.model.enums.ConversationMemberRole;
+import org.dr.model.enums.ConversationStatus;
+import org.dr.model.enums.ConversationType;
+import org.dr.model.enums.UserRole;
 import org.dr.repository.CallSessionRepository;
+import org.dr.repository.ConversationMemberRepository;
+import org.dr.repository.ConversationRepository;
 import org.dr.repository.GroupCallSessionRepository;
+import org.dr.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,6 +50,15 @@ public class CallConcurrencyPolicyTest {
 
     @Autowired
     private GroupCallSessionRepository groupCallSessionRepo;
+
+    @Autowired
+    private ConversationRepository conversationRepo;
+
+    @Autowired
+    private ConversationMemberRepository conversationMemberRepo;
+
+    @Autowired
+    private UserRepository userRepo;
 
     @BeforeEach
     void setUp() {
@@ -188,26 +208,37 @@ public class CallConcurrencyPolicyTest {
     @Test
     @DisplayName("6. Private-to-group atomic end-and-accept: joining group call ends open private call")
     void testPrivateToGroupAtomicEndAndAccept() {
+        User uA = userRepo.save(User.builder()
+                .email("usera-policy@test.com").passwordHash("hash").username("userA").role(UserRole.USER).build());
+        User uC = userRepo.save(User.builder()
+                .email("userc-policy@test.com").passwordHash("hash").username("userC").role(UserRole.USER).build());
+        Conversation groupConv = conversationRepo.save(Conversation.builder()
+                .type(ConversationType.GROUP).name("TestGroup").status(ConversationStatus.ACCEPTED).build());
+        conversationMemberRepo.save(ConversationMember.builder()
+                .conversation(groupConv).user(uA).role(ConversationMemberRole.MEMBER).build());
+        conversationMemberRepo.save(ConversationMember.builder()
+                .conversation(groupConv).user(uC).role(ConversationMemberRole.OWNER).build());
+
         InitiateCallResult privateCall = callPolicyService.initiatePrivateCall(
-                "userA", "deviceA", "userB", "offer1", "AUDIO");
+                uA.getId(), "deviceA", "userB", "offer1", "AUDIO");
         String privateCallId = privateCall.getCallSession().getId();
 
         // Create group call session
         GroupCallSession groupSession = GroupCallSession.builder()
-                .conversationId("conv1")
-                .callerId("userC")
+                .conversationId(groupConv.getId())
+                .callerId(uC.getId())
                 .status(CallSessionStatus.ACTIVE)
                 .callType(CallType.AUDIO)
                 .build();
-        groupSession.getActiveParticipantIds().add("userC");
+        groupSession.getActiveParticipantIds().add(uC.getId());
         groupSession = groupCallSessionRepo.save(groupSession);
 
-        // User A joins group call atomically
+        // User A (active member) joins group call atomically
         JoinGroupCallResult joinResult = callPolicyService.joinGroupCallAtomic(
-                groupSession.getId(), "userA", "deviceA");
+                groupSession.getId(), uA.getId(), "deviceA");
 
         assertNotNull(joinResult.getGroupCallSession());
-        assertTrue(joinResult.getGroupCallSession().getActiveParticipantIds().contains("userA"));
+        assertTrue(joinResult.getGroupCallSession().getActiveParticipantIds().contains(uA.getId()));
         assertFalse(joinResult.getEndedCalls().isEmpty());
         assertEquals(privateCallId, joinResult.getEndedCalls().get(0).getCallId());
 
@@ -559,5 +590,35 @@ public class CallConcurrencyPolicyTest {
                 "userA", "deviceB", "userC", "offer2", "AUDIO");
 
         assertEquals(InitiateCallResult.Outcome.TAKEOVER_PENDING, result.getOutcome());
+    }
+
+    @Test
+    @DisplayName("24. B5: non-member cannot initiate or join a group call via CallPolicyService")
+    void testNonMemberRejectedFromInitiateAndJoinGroupCall() {
+        User member = userRepo.save(User.builder()
+                .email("grp-mem@test.com").passwordHash("hash").username("GrpMem").role(UserRole.USER).build());
+        User outsider = userRepo.save(User.builder()
+                .email("grp-out@test.com").passwordHash("hash").username("GrpOut").role(UserRole.USER).build());
+        Conversation groupConv = conversationRepo.save(Conversation.builder()
+                .type(ConversationType.GROUP).name("MembersOnly").status(ConversationStatus.ACCEPTED).build());
+        conversationMemberRepo.save(ConversationMember.builder()
+                .conversation(groupConv).user(member).role(ConversationMemberRole.OWNER).build());
+
+        assertThrows(UnauthorizedException.class, () ->
+                callPolicyService.initiateGroupCall(groupConv.getId(), outsider.getId(), "devOut", "AUDIO"));
+
+        GroupCallSession live = callPolicyService.initiateGroupCall(
+                groupConv.getId(), member.getId(), "devMem", "AUDIO").getGroupCallSession();
+        assertNotNull(live);
+
+        // Outsider also holds an unrelated private call; failed join must NOT terminate outsider's own call
+        InitiateCallResult outsiderPrivate = callPolicyService.initiatePrivateCall(
+                outsider.getId(), "devOut", "userD", "offer", "AUDIO");
+
+        assertThrows(UnauthorizedException.class, () ->
+                callPolicyService.joinGroupCallAtomic(live.getId(), outsider.getId(), "devOut"));
+
+        assertEquals(CallSessionStatus.RINGING,
+                callSessionRepo.findById(outsiderPrivate.getCallSession().getId()).orElseThrow().getStatus());
     }
 }

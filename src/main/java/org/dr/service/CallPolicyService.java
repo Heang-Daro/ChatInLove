@@ -4,12 +4,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.config.CallProperties;
 import org.dr.dto.response.*;
+import org.dr.exception.UnauthorizedException;
 import org.dr.model.CallSession;
 import org.dr.model.GroupCallSession;
 import org.dr.model.enums.CallEndReason;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.CallType;
 import org.dr.repository.CallSessionRepository;
+import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.GroupCallSessionRepository;
 import org.dr.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ public class CallPolicyService {
     private final CallSessionRepository callSessionRepo;
     private final GroupCallSessionRepository groupCallSessionRepo;
     private final UserRepository userRepository;
+    private final ConversationMemberRepository conversationMemberRepository;
     private final CallProperties callProperties;
     private final PresenceService presenceService;
 
@@ -219,6 +222,10 @@ public class CallPolicyService {
                                                       String callerId,
                                                       String callerDeviceId,
                                                       String callType) {
+        if (conversationId == null || conversationId.isBlank()
+                || !conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(conversationId, callerId)) {
+            throw new UnauthorizedException("User is not an active member of this conversation");
+        }
         lockUsers(callerId);
 
         // Check if caller already has an open call
@@ -356,19 +363,25 @@ public class CallPolicyService {
 
     @Transactional
     public JoinGroupCallResult joinGroupCallAtomic(String sessionId, String userId, String userDeviceId) {
-        lockUsers(userId);
-
-        List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(userId, sessionId, CallEndReason.NORMAL);
-
         Optional<GroupCallSession> sessionOpt = groupCallSessionRepo.findById(sessionId);
         if (sessionOpt.isEmpty()) {
             return JoinGroupCallResult.builder()
                     .groupCallSession(null)
-                    .endedCalls(endedCalls)
+                    .endedCalls(List.of())
                     .build();
         }
 
         GroupCallSession g = sessionOpt.get();
+        if (!conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(g.getConversationId(), userId)) {
+            throw new UnauthorizedException("User is not an active member of this conversation");
+        }
+
+        lockUsers(userId);
+
+        List<EndedCallNotification> endedCalls = endOpenCallsForUserExcept(userId, sessionId, CallEndReason.NORMAL);
+
+        // Reload after lock in case another transaction updated participants concurrently
+        g = groupCallSessionRepo.findById(sessionId).orElse(g);
         g.getActiveParticipantIds().add(userId);
         if (userDeviceId != null && !userDeviceId.isBlank()) {
             g.getActiveParticipantDeviceIds().put(userId, userDeviceId);

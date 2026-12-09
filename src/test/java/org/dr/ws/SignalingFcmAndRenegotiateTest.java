@@ -4,6 +4,7 @@ import org.dr.controller.PublicUserController;
 import org.dr.model.Conversation;
 import org.dr.model.ConversationMember;
 import org.dr.model.User;
+import org.dr.model.enums.ConversationMemberRole;
 import org.dr.model.enums.ConversationType;
 import org.dr.model.enums.UserRole;
 import org.dr.repository.CallSessionRepository;
@@ -157,9 +158,12 @@ class SignalingFcmAndRenegotiateTest {
                 .name("Family Chat")
                 .members(new ArrayList<>())
                 .build();
-        conv.getMembers().add(ConversationMember.builder().conversation(conv).user(caller).build());
-        conv.getMembers().add(ConversationMember.builder().conversation(conv).user(receiver).build());
-        conv.getMembers().add(ConversationMember.builder().conversation(conv).user(onlineMember).build());
+        conv.getMembers().add(ConversationMember.builder()
+                .conversation(conv).user(caller).role(ConversationMemberRole.OWNER).build());
+        conv.getMembers().add(ConversationMember.builder()
+                .conversation(conv).user(receiver).role(ConversationMemberRole.MEMBER).build());
+        conv.getMembers().add(ConversationMember.builder()
+                .conversation(conv).user(onlineMember).role(ConversationMemberRole.MEMBER).build());
         conv = conversationRepository.save(conv);
 
         presenceService.onConnect(onlineMember.getId(), "ws-carol-online");

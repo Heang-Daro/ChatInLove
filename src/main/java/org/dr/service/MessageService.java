@@ -8,6 +8,7 @@ import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.response.ConversationResponse;
 import org.dr.dto.response.MessageResponse;
+import org.dr.exception.E2eeRequiredException;
 import org.dr.exception.ResourceNotFoundException;
 import org.dr.exception.UnauthorizedException;
 import org.dr.model.Conversation;
@@ -23,6 +24,7 @@ import org.dr.repository.MediaObjectRepository;
 import org.dr.repository.MessageRepository;
 import org.dr.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -31,11 +33,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -54,6 +59,12 @@ public class MessageService {
     private final FcmService fcmService;
     private final ApplicationEventPublisher eventPublisher;
     private final MediaObjectRepository mediaObjectRepository;
+
+    @Value("${app.e2ee.enforce:false}")
+    private boolean e2eeEnforce = false;
+
+    @Value("${app.e2ee.allowed-algorithms:X25519-AES-GCM}")
+    private String allowedAlgorithmsRaw = "X25519-AES-GCM";
 
     @Autowired
     public MessageService(MessageRepository messageRepository,
@@ -122,6 +133,13 @@ public class MessageService {
 
         MessageType msgType = request.messageType() != null ? request.messageType() : MessageType.TEXT;
         boolean encrypted = Boolean.TRUE.equals(request.isEncrypted());
+
+        // The active members are loaded with their user in ONE query (no N+1).
+        List<ConversationMember> members =
+                conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
+
+        enforceE2eeIfRequired(sender, members, msgType, request);
+
         // Skip URL-format rewriting / SSRF / /files/ path sanitizer whenever isEncrypted = true
         String storedContent = encrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content());
         Map<String, Object> metadata = buildMessageMetadata(request);
@@ -139,10 +157,6 @@ public class MessageService {
                 .build();
         message = messageRepository.save(message);
         MessageResponse response = toResponse(message);
-
-        // The members are loaded with their user in ONE query (no N+1).
-        List<ConversationMember> members =
-                conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
 
         messagingTemplate.convertAndSend("/topic/conversations/" + conversationId, response);
         for (var member : members) {
@@ -177,7 +191,7 @@ public class MessageService {
                             chatName,
                             encrypted,
                             msgType,
-                            storedContent
+                            encrypted ? null : storedContent
                     );
                 }
             }
@@ -281,6 +295,13 @@ public class MessageService {
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found"));
         if (!message.getSender().getId().equals(userId)) throw new UnauthorizedException("Only the sender can edit this message");
         if (message.getDeletedAt() != null) throw new ResourceNotFoundException("Message has been deleted");
+        if (message.isEncrypted()) {
+            validateEncryptedPayload(request);
+        } else if (e2eeEnforce) {
+            List<ConversationMember> members =
+                    conversationMemberRepository.findActiveMembersWithUserOfConversation(message.getConversation().getId());
+            enforceE2eeIfRequired(message.getSender(), members, message.getType(), request);
+        }
         boolean keepEncrypted = message.isEncrypted() || Boolean.TRUE.equals(request.isEncrypted());
         message.setContent(keepEncrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content()));
         if (Boolean.TRUE.equals(request.isEncrypted())) {
@@ -434,6 +455,63 @@ public class MessageService {
                 attachConversationIfUnboundOwner(matcher.group(1), senderId, conversationId);
             }
         }
+    }
+
+    /**
+     * Enforces server-side E2EE policy when {@code app.e2ee.enforce=true}.
+     * Exempt types: CALL, GROUP_CALL_INVITE, SYSTEM, LIVE_LOCATION, FILE, and VOICE (audio notes are
+     * not E2EE yet). Bot senders and conversations containing an active bot member are also exempt.
+     */
+    private void enforceE2eeIfRequired(User sender,
+                                       List<ConversationMember> activeMembers,
+                                       MessageType msgType,
+                                       SendMessageRequest request) {
+        if (!e2eeEnforce) {
+            return;
+        }
+        if (sender != null && sender.isBot()) {
+            return;
+        }
+        boolean hasBotMember = activeMembers != null && activeMembers.stream()
+                .anyMatch(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot());
+        if (hasBotMember) {
+            return;
+        }
+        // Only TEXT, IMAGE, and VIDEO are E2EE-enforced; CALL, GROUP_CALL_INVITE, SYSTEM,
+        // LIVE_LOCATION, FILE, and VOICE (audio) remain exempt for now.
+        if (msgType != MessageType.TEXT && msgType != MessageType.IMAGE && msgType != MessageType.VIDEO) {
+            return;
+        }
+        validateEncryptedPayload(request);
+    }
+
+    private void validateEncryptedPayload(SendMessageRequest request) {
+        if (request == null || !Boolean.TRUE.equals(request.isEncrypted())) {
+            throw new E2eeRequiredException("End-to-end encryption (isEncrypted=true) is required for this message");
+        }
+        String alg = request.encryptionAlgorithm() != null ? request.encryptionAlgorithm().trim() : "";
+        Set<String> allowed = parseAllowedAlgorithms();
+        if (alg.isEmpty() || !allowed.contains(alg)) {
+            throw new E2eeRequiredException("Unsupported or missing encryptionAlgorithm");
+        }
+    }
+
+    private Set<String> parseAllowedAlgorithms() {
+        if (allowedAlgorithmsRaw == null || allowedAlgorithmsRaw.isBlank()) {
+            return Set.of("X25519-AES-GCM");
+        }
+        return Arrays.stream(allowedAlgorithmsRaw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toSet());
+    }
+
+    void setE2eeEnforce(boolean e2eeEnforce) {
+        this.e2eeEnforce = e2eeEnforce;
+    }
+
+    void setAllowedAlgorithmsRaw(String allowedAlgorithmsRaw) {
+        this.allowedAlgorithmsRaw = allowedAlgorithmsRaw;
     }
 
     private void attachConversationIfUnboundOwner(String mediaObjectId, String senderId, String conversationId) {

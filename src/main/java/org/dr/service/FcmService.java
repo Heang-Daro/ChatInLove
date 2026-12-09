@@ -36,6 +36,7 @@ public class FcmService {
 
     private static final long CALL_TTL_MILLIS = 45_000L;
     private static final int MAX_FCM_DATA_BYTES = 3800;
+    private static final int MAX_FCM_MESSAGE_PAYLOAD_BYTES = 3500;
     private static final String CHAT_MESSAGES_CHANNEL = "chat_messages_channel";
 
     @Autowired(required = false)
@@ -156,9 +157,20 @@ public class FcmService {
         }
 
         // Security invariant: never expose E2EE JSON envelope/ciphertext inside push notifications
-        String preview = isEncrypted
+        String safeSender = truncateUtf8(
+                (senderName != null && !senderName.isBlank()) ? senderName : "Someone", 64);
+        String safeChat = truncateUtf8(
+                (chatName != null && !chatName.isBlank()) ? chatName : safeSender, 80);
+
+        String rawPreview = isEncrypted
                 ? buildEncryptedNotificationPreview(messageType)
                 : buildMessagePreview(content);
+
+        String title = truncateUtf8(
+                (chatName != null && !chatName.isBlank() && !chatName.equals(senderName))
+                        ? safeSender + " in " + safeChat
+                        : ((senderName != null && !senderName.isBlank()) ? safeSender : "New message"),
+                110);
 
         Map<String, String> data = new HashMap<>();
         data.put("type", "NEW_MESSAGE");
@@ -166,15 +178,18 @@ public class FcmService {
         data.put("conversationId", conversationId != null ? conversationId : "");
         data.put("messageId", messageId != null ? messageId : "");
         data.put("senderId", senderId != null ? senderId : "");
-        data.put("senderName", (senderName != null && !senderName.isBlank()) ? senderName : "Someone");
-        data.put("chatName", (chatName != null && !chatName.isBlank()) ? chatName : (senderName != null ? senderName : "Chat"));
+        data.put("senderName", safeSender);
+        data.put("chatName", safeChat);
         data.put("isEncrypted", String.valueOf(isEncrypted));
+
+        // Reserve room for notification title+body plus fixed data keys so FCM never exceeds its 4 KB payload cap
+        int overheadBytes = estimateDataBytes(data)
+                + title.getBytes(StandardCharsets.UTF_8).length
+                + 16; // "body" + "preview" keys
+        int maxPreviewBytes = Math.max(48, (MAX_FCM_MESSAGE_PAYLOAD_BYTES - overheadBytes) / 2);
+        String preview = truncateUtf8(rawPreview, maxPreviewBytes);
         data.put("body", preview);
         data.put("preview", preview);
-
-        String title = (chatName != null && !chatName.isBlank() && !chatName.equals(senderName))
-                ? senderName + " in " + chatName
-                : (senderName != null && !senderName.isBlank() ? senderName : "New message");
 
         for (String token : tokens) {
             sendChatMessagePush(token, title, preview, data);
@@ -389,6 +404,26 @@ public class FcmService {
         if (content == null || content.isBlank()) return "Sent a message";
         String trimmed = content.trim();
         return trimmed.length() > 180 ? trimmed.substring(0, 177) + "..." : trimmed;
+    }
+
+    private static String truncateUtf8(String value, int maxBytes) {
+        if (value == null || maxBytes <= 0) return "";
+        byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
+        if (utf8.length <= maxBytes) return value;
+
+        int end = 0;
+        int bytes = 0;
+        while (end < value.length()) {
+            int cp = value.codePointAt(end);
+            int charCount = Character.charCount(cp);
+            int cpBytes = value.substring(end, end + charCount).getBytes(StandardCharsets.UTF_8).length;
+            if (bytes + cpBytes > maxBytes) {
+                break;
+            }
+            bytes += cpBytes;
+            end += charCount;
+        }
+        return value.substring(0, end);
     }
 
     private String maskToken(String token) {

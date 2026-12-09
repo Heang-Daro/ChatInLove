@@ -125,6 +125,19 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
+    @ExceptionHandler(E2eeRequiredException.class)
+    public ResponseEntity<ErrorResponse> handleE2eeRequired(
+            E2eeRequiredException ex, WebRequest request) {
+        log.warn("Rejected unencrypted/disallowed message: {}", ex.getMessage());
+        ErrorResponse error = ErrorResponse.builder()
+                .status("400")
+                .error("E2EE_REQUIRED")
+                .message(ex.getMessage())
+                .timestamp(System.currentTimeMillis())
+                .build();
+        return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponse> handleIllegalState(
             IllegalStateException ex, WebRequest request) {

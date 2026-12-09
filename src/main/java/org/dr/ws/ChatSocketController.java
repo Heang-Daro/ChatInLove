@@ -8,14 +8,17 @@ import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.request.UpdateLiveLocationRequest;
 import org.dr.dto.response.MessageResponse;
+import org.dr.exception.E2eeRequiredException;
 import org.dr.model.User;
 import org.dr.repository.UserRepository;
 import org.dr.service.LiveLocationService;
 import org.dr.service.MessageService;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
+import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.SendTo;
+import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
 
 import jakarta.validation.Valid;
@@ -120,6 +123,16 @@ public class ChatSocketController {
             log.debug("[LiveLocation] STOMP update ignored for session {} user {}: {}",
                     request.sessionId(), userId, e.getMessage());
         }
+    }
+
+    @MessageExceptionHandler(E2eeRequiredException.class)
+    @SendToUser("/queue/errors")
+    public java.util.Map<String, String> handleE2eeRequired(E2eeRequiredException ex) {
+        log.warn("[WS] Message rejected by E2EE policy: {}", ex.getMessage());
+        return java.util.Map.of(
+                "error", "E2EE_REQUIRED",
+                "message", ex.getMessage() != null ? ex.getMessage() : "Encryption required"
+        );
     }
 
     private String extractUserId(Principal principal) {

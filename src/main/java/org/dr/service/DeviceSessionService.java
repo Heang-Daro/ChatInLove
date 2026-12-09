@@ -10,8 +10,13 @@ import org.dr.model.DeviceSession;
 import org.dr.model.User;
 import org.dr.repository.DeviceSessionRepository;
 import org.dr.repository.UserRepository;
+import org.dr.ws.WebSocketSessionRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.socket.CloseStatus;
 
 import java.time.Instant;
 import java.util.List;
@@ -23,6 +28,9 @@ public class DeviceSessionService {
     private final DeviceSessionRepository deviceSessionRepository;
     private final UserRepository userRepository;
     private final DeviceLocationResolver locationResolver;
+
+    @Autowired(required = false)
+    private WebSocketSessionRegistry webSocketSessionRegistry;
 
     /**
      * Get the caller's current device session by session ID extracted from their JWT.
@@ -65,6 +73,18 @@ public class DeviceSessionService {
 
         session.setRevoked(true);
         deviceSessionRepository.save(session);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    if (webSocketSessionRegistry != null) {
+                        webSocketSessionRegistry.closeByDeviceSessionId(sessionId, CloseStatus.POLICY_VIOLATION);
+                    }
+                }
+            });
+        } else if (webSocketSessionRegistry != null) {
+            webSocketSessionRegistry.closeByDeviceSessionId(sessionId, CloseStatus.POLICY_VIOLATION);
+        }
         log.info("User {} revoked session {}", userId, sessionId);
     }
 

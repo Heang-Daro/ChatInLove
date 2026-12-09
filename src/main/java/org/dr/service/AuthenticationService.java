@@ -24,12 +24,17 @@ import org.dr.service.auth.AuthOutcome;
 import org.dr.service.auth.AuthProviderBridge;
 import org.dr.util.EmailValidation;
 import org.dr.util.TokenGenerator;
+import org.dr.ws.WebSocketSessionRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.socket.CloseStatus;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +58,9 @@ public class AuthenticationService {
     private final DeviceLocationResolver locationResolver;
     private final List<AuthProviderBridge> providerBridges;
     private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    private WebSocketSessionRegistry webSocketSessionRegistry;
 
     private Map<String, AuthProviderBridge> bridgeMap;
 
@@ -218,6 +226,11 @@ public class AuthenticationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found"));
         session.setRevoked(true);
         deviceSessionRepository.save(session);
+        closeWebSocketAfterCommit(() -> {
+            if (webSocketSessionRegistry != null) {
+                webSocketSessionRegistry.closeByDeviceSessionId(sessionId, CloseStatus.POLICY_VIOLATION);
+            }
+        });
         log.info("User {} logged out from session {}", userId, sessionId);
     }
 
@@ -228,7 +241,25 @@ public class AuthenticationService {
         var sessions = deviceSessionRepository.findByUserAndRevokedFalse(user);
         sessions.forEach(s -> s.setRevoked(true));
         deviceSessionRepository.saveAll(sessions);
+        closeWebSocketAfterCommit(() -> {
+            if (webSocketSessionRegistry != null) {
+                webSocketSessionRegistry.closeAllForUser(userId, CloseStatus.POLICY_VIOLATION);
+            }
+        });
         log.info("User {} logged out from all devices", userId);
+    }
+
+    private void closeWebSocketAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     // -------------------------------------------------------------------------

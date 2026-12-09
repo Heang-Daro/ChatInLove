@@ -2,6 +2,7 @@ package org.dr.config;
 
 import lombok.RequiredArgsConstructor;
 import org.dr.ws.JwtChannelInterceptor;
+import org.dr.ws.WebSocketSessionRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -20,6 +21,7 @@ import java.util.Arrays;
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtChannelInterceptor jwtChannelInterceptor;
+    private final WebSocketSessionRegistry webSocketSessionRegistry;
 
     @Value("${app.security.cors-allowed-origins:https://chartinlovebackend.onrender.com,http://localhost:2026,http://localhost:3000,http://localhost:5173,http://127.0.0.1:2026,http://127.0.0.1:5173}")
     private String allowedOrigins;
@@ -57,6 +59,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // Support up to 64 KB E2EE media JSON envelopes plus STOMP frame headers
         registry.setMessageSizeLimit(128 * 1024);
         registry.setSendBufferSizeLimit(512 * 1024);
+        registry.addDecoratorFactory(webSocketSessionRegistry.decoratorFactory());
     }
 
     @Override

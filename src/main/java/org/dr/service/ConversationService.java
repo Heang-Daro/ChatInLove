@@ -23,11 +23,21 @@ import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.MessageRepository;
 import org.dr.repository.UserRepository;
+import org.dr.ws.WebSocketSessionRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.SliceImpl;
+import org.springframework.messaging.simp.user.SimpSession;
+import org.springframework.messaging.simp.user.SimpSubscription;
+import org.springframework.messaging.simp.user.SimpUser;
+import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.socket.CloseStatus;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,6 +55,13 @@ public class ConversationService {
     private final ConversationMemberRepository conversationMemberRepository;
     private final MessageRepository messageRepository;
     private final UserRepository userRepository;
+
+    @Autowired(required = false)
+    @Lazy
+    private SimpUserRegistry simpUserRegistry;
+
+    @Autowired(required = false)
+    private WebSocketSessionRegistry webSocketSessionRegistry;
 
     /** Maximum length of the message preview that is returned with a conversation. */
     private static final int LAST_MESSAGE_PREVIEW_LENGTH = 120;
@@ -260,6 +277,43 @@ public class ConversationService {
 
         target.setLeftAt(Instant.now());
         conversationMemberRepository.save(target);
+        disconnectConversationSubscribersAfterCommit(targetUserId, conversationId);
+    }
+
+    private void disconnectConversationSubscribersAfterCommit(String userId, String conversationId) {
+        Runnable action = () -> {
+            if (simpUserRegistry == null || webSocketSessionRegistry == null) {
+                return;
+            }
+            SimpUser simpUser = simpUserRegistry.getUser(userId);
+            if (simpUser == null) {
+                return;
+            }
+            String topicPrefix = "/topic/conversations/" + conversationId;
+            for (SimpSession wsSession : simpUser.getSessions()) {
+                boolean subscribedToLeftConv = false;
+                for (SimpSubscription sub : wsSession.getSubscriptions()) {
+                    String dest = sub.getDestination();
+                    if (dest != null && (dest.equals(topicPrefix) || dest.startsWith(topicPrefix + "/"))) {
+                        subscribedToLeftConv = true;
+                        break;
+                    }
+                }
+                if (subscribedToLeftConv) {
+                    webSocketSessionRegistry.closeSession(wsSession.getId(), CloseStatus.POLICY_VIOLATION);
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     @Transactional

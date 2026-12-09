@@ -1,6 +1,6 @@
 {
   "name": "ChatInLove — Admin & SOC Console",
-  "short_name": "ChatInLove",
+  "short_name": "In Love Admin",
   "description": "ChatInLove Security Operations & Administration Console",
   "start_url": "/dashboard",
   "scope": "/",

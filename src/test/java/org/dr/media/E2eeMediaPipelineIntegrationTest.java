@@ -61,6 +61,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.reset;
@@ -474,7 +475,7 @@ class E2eeMediaPipelineIntegrationTest {
         verify(messagingTemplate, atLeastOnce())
                 .convertAndSendToUser(eq(bob.getId()), eq("/queue/conversations"), any(MessageResponse.class));
 
-        // Verify FCM received redacted preview "🔒 New encrypted photo" and NOT ciphertext JSON
+        // Verify MessageService never forwards ciphertext JSON to FCM when isEncrypted=true
         verify(fcmService, atLeastOnce()).sendNewMessageToUser(
                 eq(bob.getId()),
                 eq(sharedConversation.getId()),
@@ -484,7 +485,7 @@ class E2eeMediaPipelineIntegrationTest {
                 anyString(),
                 eq(true),
                 eq(MessageType.IMAGE),
-                eq(imageEnvelopeJson)
+                isNull()
         );
 
         // Also test STOMP /app/chat.send/{id} with encrypted VIDEO using JSON "type" alias
@@ -507,7 +508,7 @@ class E2eeMediaPipelineIntegrationTest {
                 anyString(),
                 eq(true),
                 eq(MessageType.VIDEO),
-                eq(videoEnvelopeJson)
+                isNull()
         );
 
         // Verify oversized (>65536 chars) content is rejected with 400 BAD_REQUEST

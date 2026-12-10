@@ -1,5 +1,5 @@
 /**
- * Admin Login view supporting local email/password and Google OAuth2 sign-in (SRP / DIP).
+ * Admin Login view in Khmer supporting local email/password and Google OAuth2 sign-in (SRP / DIP).
  */
 export function createLoginView({ authService, onAuthenticated }) {
   const viewEl = document.getElementById("loginView");
@@ -52,7 +52,7 @@ export function createLoginView({ authService, onAuthenticated }) {
                 await authService.loginWithGoogle(response.credential);
                 onAuthenticated?.();
               } catch (err) {
-                show(err.message || "Google sign-in failed.");
+                show(err.message || "ការចូលគណនី Google បរាជ័យ។");
               }
             }
           });
@@ -85,20 +85,20 @@ export function createLoginView({ authService, onAuthenticated }) {
       setError("");
       const email = (emailEl?.value || "").trim();
       if (!STRICT_EMAIL_REGEX.test(email)) {
-        setError("Invalid email format (expected e.g. user@gmail.com).");
+        setError("ទម្រង់អ៊ីមែលមិនត្រឹមត្រូវ (ឧទាហរណ៍ admin@gmail.com)។");
         emailEl?.focus();
         return;
       }
       if (submitBtn) submitBtn.disabled = true;
-      if (submitLabel) submitLabel.textContent = "Signing in...";
+      if (submitLabel) submitLabel.textContent = "កំពុងចូល...";
       try {
         await authService.loginWithPassword(email, passwordEl.value);
         onAuthenticated?.();
       } catch (err) {
-        show(err.message || "Invalid email or password.");
+        show(err.message || "អ៊ីមែល ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ។");
       } finally {
         if (submitBtn) submitBtn.disabled = false;
-        if (submitLabel) submitLabel.textContent = "Sign In Securely";
+        if (submitLabel) submitLabel.textContent = "ចូលគណនីសុវត្ថិភាព";
       }
     });
 

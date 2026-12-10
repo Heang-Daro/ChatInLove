@@ -12,7 +12,7 @@ const CHECK_ICON_SVG =
   `<polyline points="20 6 9 17 4 12"/></svg>`;
 
 /**
- * Supabase / DBeaver-style Database & Tables Studio view (SRP / LSP):
+ * Khmer Studio Layout for Database & Tables (SRP / LSP):
  * - Left tables tree sidebar with Flyway migration version filter & search
  * - Right spreadsheet-style data grid with column types, clickable column sort,
  *   sticky row numbers, Data/Definition switcher, CSV/JSON export, and slide-over Row Inspector
@@ -85,16 +85,16 @@ export function createDatabaseView({ databaseService, toast }) {
     const q = (document.getElementById("dbMigrationSearchInput")?.value || "").trim().toLowerCase();
     const items = [];
 
-    if (!q || "all migration versions".includes(q)) {
+    if (!q || "គ្រប់កំណែ migration ទាំងអស់".includes(q) || "all".includes(q)) {
       const isAll = selectedMigration === "ALL";
       items.push(
         `<button type="button" class="mig-option ${isAll ? "active" : ""}" role="option" aria-selected="${isAll}" data-mig-option="ALL">` +
           `<span class="mig-option-left">` +
             `<span class="mig-option-ver">ALL</span>` +
-            `<span class="mig-option-text"><span class="mig-option-desc">All Migration Versions</span></span>` +
+            `<span class="mig-option-text"><span class="mig-option-desc">គ្រប់កំណែ Migration ទាំងអស់</span></span>` +
           `</span>` +
           `<span class="mig-option-meta">` +
-            `<span class="mig-option-tbl">${migrations.length} versions</span>` +
+            `<span class="mig-option-tbl">${migrations.length} កំណែ</span>` +
             `<span class="mig-option-check">${CHECK_ICON_SVG}</span>` +
           `</span>` +
         `</button>`
@@ -108,7 +108,7 @@ export function createDatabaseView({ databaseService, toast }) {
         continue;
       }
       const active = selectedMigration === m.version;
-      const countLabel = m.allTablesAffected ? "all tbl" : `${(m.affectedTables || []).length} tbl`;
+      const countLabel = m.allTablesAffected ? "គ្រប់តារាង" : `${(m.affectedTables || []).length} តារាង`;
       items.push(
         `<button type="button" class="mig-option ${active ? "active" : ""}" role="option" aria-selected="${active}" data-mig-option="${escapeHtml(ver)}">` +
           `<span class="mig-option-left">` +
@@ -125,7 +125,7 @@ export function createDatabaseView({ databaseService, toast }) {
 
     listEl.innerHTML = items.length > 0
       ? items.join("")
-      : `<div class="empty-state">No migration versions match "${escapeHtml(q)}"</div>`;
+      : `<div class="empty-state">មិនរកឃើញកំណែ Migration ដែលត្រូវនឹង "${escapeHtml(q)}"</div>`;
   }
 
   function openMigrationSheet() {
@@ -174,7 +174,7 @@ export function createDatabaseView({ databaseService, toast }) {
 
     if (selectedMigration === "ALL") {
       if (badgeEl) badgeEl.textContent = "ALL";
-      if (labelEl) labelEl.textContent = `All Migration Versions (${migrations.length})`;
+      if (labelEl) labelEl.textContent = `គ្រប់កំណែ Migration (${migrations.length})`;
     } else {
       const mig = migrations.find((m) => m.version === selectedMigration);
       if (badgeEl) badgeEl.textContent = selectedMigration;
@@ -189,7 +189,7 @@ export function createDatabaseView({ databaseService, toast }) {
       } else {
         const mig = migrations.find((m) => m.version === selectedMigration);
         noticeEl.innerHTML =
-          `<span title="${escapeHtml(mig?.description || "")}">Filtered: ${escapeHtml(selectedMigration)}</span>` +
+          `<span title="${escapeHtml(mig?.description || "")}">តម្រង: ${escapeHtml(selectedMigration)}</span>` +
           `<button class="btn btn-ghost btn-sm db-filter-clear-btn" type="button" data-db-action="filter-mig" data-version="ALL">✕</button>`;
         noticeEl.classList.remove("hidden");
       }
@@ -218,7 +218,7 @@ export function createDatabaseView({ databaseService, toast }) {
     if (!treeEl) return;
 
     if (filtered.length === 0) {
-      treeEl.innerHTML = `<div class="empty-state" style="padding:20px 10px">No matching tables</div>`;
+      treeEl.innerHTML = `<div class="empty-state" style="padding:20px 10px">មិនរកឃើញតារាង</div>`;
       return;
     }
 
@@ -226,7 +226,7 @@ export function createDatabaseView({ databaseService, toast }) {
       const active = selectedTable === t.tableName;
       const latestVer = t.latestMigrationVersion || t.introducedInVersion || "";
       return (
-        `<button class="db-tree-item ${active ? "active" : ""}" data-db-action="browse" data-table="${escapeHtml(t.tableName)}" title="${escapeHtml(t.tableName)} (${Number(t.columnCount ?? 0)} cols · ${escapeHtml(t.sizePretty || "—")})">` +
+        `<button class="db-tree-item ${active ? "active" : ""}" data-db-action="browse" data-table="${escapeHtml(t.tableName)}" title="${escapeHtml(t.tableName)} (${Number(t.columnCount ?? 0)} កូឡោន · ${escapeHtml(t.sizePretty || "—")})">` +
           TABLE_ICON_SVG +
           `<span class="db-tree-name">${escapeHtml(t.tableName)}</span>` +
           (latestVer ? `<span class="db-tree-ver">${escapeHtml(latestVer)}</span>` : "") +
@@ -239,21 +239,21 @@ export function createDatabaseView({ databaseService, toast }) {
   function renderMigrationsList() {
     const migrations = overview?.migrations || [];
     const pill = document.getElementById("dbMigrationsCountPill");
-    if (pill) pill.textContent = `${migrations.length} versions`;
+    if (pill) pill.textContent = `${migrations.length} កំណែ`;
 
     renderTable(
       "dbMigrationsTable",
-      ["Version", "Description", "Created Tables", "Altered / Indexed", "Status", "Installed", "Action"],
+      ["កំណែ", "ការពិពណ៌នា", "តារាងបង្កើត", "កែប្រែ / សន្ទស្សន៍", "ស្ថានភាព", "ថ្ងៃដំឡើង", "សកម្មភាព"],
       migrations.map((m) => {
         const active = selectedMigration === m.version;
         const statusPill = m.applied
-          ? (m.success === false ? `<span class="pill danger">Failed</span>` : `<span class="pill ok">Applied</span>`)
+          ? (m.success === false ? `<span class="pill danger">បរាជ័យ</span>` : `<span class="pill ok">បានអនុវត្ត</span>`)
           : `<span class="pill warn">Script</span>`;
         const createdText = (m.createdTables || []).length > 0
           ? m.createdTables.map((t) => `<code>${escapeHtml(t)}</code>`).join(" ")
           : "—";
         const alteredText = m.allTablesAffected
-          ? `<span class="pill accent">All timestamp tables</span>`
+          ? `<span class="pill accent">គ្រប់តារាង Timestamp</span>`
           : ((m.alteredTables || []).length > 0
               ? m.alteredTables.map((t) => `<code>${escapeHtml(t)}</code>`).join(" ")
               : "—");
@@ -265,10 +265,10 @@ export function createDatabaseView({ databaseService, toast }) {
           alteredText,
           statusPill,
           m.installedOn ? formatTime(m.installedOn) : "—",
-          `<button class="btn btn-sm ${active ? "btn-primary" : ""}" data-db-action="inspect-mig" data-version="${escapeHtml(m.version)}">Inspect Tables →</button>`
+          `<button class="btn btn-sm ${active ? "btn-primary" : ""}" data-db-action="inspect-mig" data-version="${escapeHtml(m.version)}">ពិនិត្យតារាង →</button>`
         ];
       }),
-      "No Flyway migrations found"
+      "មិនរកឃើញប្រវត្តិ Flyway Migration ទេ"
     );
   }
 
@@ -281,12 +281,12 @@ export function createDatabaseView({ databaseService, toast }) {
     if (titleEl) {
       titleEl.innerHTML = selectedTable
         ? `<span class="db-breadcrumb-schema">${escapeHtml(schema)} /</span> <code>${escapeHtml(selectedTable)}</code>`
-        : "Select a table";
+        : "ជ្រើសរើសតារាង";
     }
     if (versionsEl) {
       const vers = meta?.migrationVersions || [];
       versionsEl.innerHTML = vers.map((v) =>
-        `<button class="version-tag ${selectedMigration === v ? "active" : ""}" data-db-action="filter-mig" data-version="${escapeHtml(v)}" title="Filter sidebar by ${escapeHtml(v)}">${escapeHtml(v)}</button>`
+        `<button class="version-tag ${selectedMigration === v ? "active" : ""}" data-db-action="filter-mig" data-version="${escapeHtml(v)}" title="តម្រងតាម ${escapeHtml(v)}">${escapeHtml(v)}</button>`
       ).join("");
     }
   }
@@ -307,27 +307,27 @@ export function createDatabaseView({ databaseService, toast }) {
 
     if (!container) return;
     if (!selectedTable || !lastTableData) {
-      container.innerHTML = `<div class="empty-state">Select a table from the left sidebar to inspect its data.</div>`;
+      container.innerHTML = `<div class="empty-state">សូមជ្រើសរើសតារាងពីផ្ទាំងខាងឆ្វេងដើម្បីពិនិត្យមើលទិន្នន័យ។</div>`;
       return;
     }
 
     renderSelectedTableMeta();
 
-    const totalRows = lastTableData.totalRows ?? 0;
+    const totalRows = lastTableData.totalElements ?? lastTableData.totalRows ?? 0;
     const columns = lastTableData.columns || [];
-    if (countPill) countPill.textContent = `${Number(totalRows).toLocaleString()} rows · ${columns.length} cols`;
+    if (countPill) countPill.textContent = `${Number(totalRows).toLocaleString()} ជួរ · ${columns.length} កូឡោន`;
 
     if (sortHint) {
       sortHint.textContent = lastTableData.sortBy
-        ? `Sorted by ${lastTableData.sortBy} (${(lastTableData.sortDir || "desc").toUpperCase()}) · Click row for full detail`
-        : "Click any column header to sort · Click row for full detail";
+        ? `តម្រៀបតាម ${lastTableData.sortBy} (${(lastTableData.sortDir || "desc").toUpperCase()}) · ចុចលើជួរដេកដើម្បីមើលលម្អិត`
+        : "ចុចលើក្បាលកូឡោនដើម្បីតម្រៀប · ចុចលើជួរដេកដើម្បីមើលលម្អិត";
     }
 
     if (inspectorMode === "schema") {
       paginationBar?.classList.add("hidden");
       renderTable(
         "dbInspectorTable",
-        ["#", "Column Name", "Data Type", "Key", "Nullable", "Default", "Privacy"],
+        ["#", "ឈ្មោះកូឡោន", "ប្រភេទទិន្នន័យ", "Key", "អាច Null", "តម្លៃដើម", "សន្តិសុខ"],
         columns.map((c, idx) => [
           String(idx + 1),
           `<code>${escapeHtml(c.name)}</code>`,
@@ -335,21 +335,21 @@ export function createDatabaseView({ databaseService, toast }) {
           c.primaryKey ? `<span class="db-col-pk">PK</span>` : "—",
           c.nullable ? `<span class="pill">NULL</span>` : `<span class="pill warn">NOT NULL</span>`,
           c.defaultValue ? `<code>${escapeHtml(c.defaultValue)}</code>` : "—",
-          c.sensitive ? `<span class="pill danger">Redacted</span>` : `<span class="pill ok">Visible</span>`
+          c.sensitive ? `<span class="pill danger">លាក់ទិន្នន័យ</span>` : `<span class="pill ok">បង្ហាញ</span>`
         ]),
-        "No columns found"
+        "មិនរកឃើញកូឡោន"
       );
       return;
     }
 
     paginationBar?.classList.remove("hidden");
-    const rows = lastTableData.rows || [];
+    const rows = lastTableData.content || lastTableData.rows || [];
     const activeSortCol = lastTableData.sortBy || "";
     const activeSortDir = lastTableData.sortDir || "desc";
 
     if (rows.length === 0) {
       container.innerHTML = `<div class="empty-state">${escapeHtml(
-        rowSearch ? `No rows matching "${rowSearch}" in ${lastTableData.tableName}` : `Table "${lastTableData.tableName}" has 0 rows`
+        rowSearch ? `មិនរកឃើញជួរដេកដែលត្រូវនឹង "${rowSearch}" ក្នុង ${lastTableData.tableName}` : `តារាង "${lastTableData.tableName}" គ្មានទិន្នន័យទេ`
       )}</div>`;
     } else {
       const theadCells = [
@@ -359,7 +359,7 @@ export function createDatabaseView({ databaseService, toast }) {
           const arrow = isSorted ? (activeSortDir === "asc" ? "↑" : "↓") : "";
           return (
             `<th>` +
-              `<button class="db-col-btn" data-db-action="sort-col" data-col="${escapeHtml(col.name)}" title="Sort by ${escapeHtml(col.name)}">` +
+              `<button class="db-col-btn" data-db-action="sort-col" data-col="${escapeHtml(col.name)}" title="តម្រៀបតាម ${escapeHtml(col.name)}">` +
                 `<span class="db-col-top">` +
                   `${col.primaryKey ? `<span class="db-col-pk">PK</span>` : ""}` +
                   `${escapeHtml(col.name)}` +
@@ -389,7 +389,7 @@ export function createDatabaseView({ databaseService, toast }) {
     const endIdx = Math.min(totalRows, (currentPage + 1) * pageSize);
 
     if (pageInfo) {
-      pageInfo.textContent = `Showing ${startIdx}–${endIdx} of ${totalRows.toLocaleString()} rows · Page ${currentPage + 1} of ${totalPages}`;
+      pageInfo.textContent = `បង្ហាញ ${startIdx}–${endIdx} នៃ ${totalRows.toLocaleString()} ជួរ · ទំព័រទី ${currentPage + 1} នៃ ${totalPages}`;
     }
     if (firstBtn) firstBtn.disabled = currentPage <= 0;
     if (prevBtn) prevBtn.disabled = currentPage <= 0;
@@ -398,7 +398,7 @@ export function createDatabaseView({ databaseService, toast }) {
   }
 
   function openRowDrawer(rowIndex) {
-    const rows = lastTableData?.rows || [];
+    const rows = lastTableData?.content || lastTableData?.rows || [];
     const columns = lastTableData?.columns || [];
     const row = rows[rowIndex];
     if (!row) return;
@@ -409,8 +409,8 @@ export function createDatabaseView({ databaseService, toast }) {
     const subEl = document.getElementById("dbRowDrawerSub");
     const bodyEl = document.getElementById("dbRowDrawerBody");
 
-    if (titleEl) titleEl.textContent = `${lastTableData.tableName} · Row #${currentPage * pageSize + rowIndex + 1}`;
-    if (subEl) subEl.textContent = `${columns.length} columns — click Copy to copy any field value`;
+    if (titleEl) titleEl.textContent = `${lastTableData.tableName} · ជួរដេកទី #${currentPage * pageSize + rowIndex + 1}`;
+    if (subEl) subEl.textContent = `មាន ${columns.length} កូឡោន — ចុចលើតម្លៃដើម្បីចម្លង (Copy)`;
     if (bodyEl) {
       bodyEl.innerHTML = columns.map((col, idx) => {
         const raw = row[col.name];
@@ -423,7 +423,7 @@ export function createDatabaseView({ databaseService, toast }) {
                 `<span class="drawer-field-name">${escapeHtml(col.name)}</span>` +
                 `<span class="db-col-type">${escapeHtml(col.type)}</span>` +
               `</div>` +
-              `<button class="btn btn-sm btn-ghost" data-db-copy-col="${idx}">Copy</button>` +
+              `<button class="btn btn-sm btn-ghost" data-db-copy-col="${idx}">ចម្លង</button>` +
             `</div>` +
             `<pre class="drawer-field-val">${escapeHtml(formatted)}</pre>` +
           `</div>`
@@ -450,7 +450,7 @@ export function createDatabaseView({ databaseService, toast }) {
     renderSelectedTableMeta();
 
     const container = document.getElementById("dbInspectorTable");
-    if (container) container.innerHTML = `<div class="empty-state">Loading ${escapeHtml(tableName)}...</div>`;
+    if (container) container.innerHTML = `<div class="empty-state">កំពុងផ្ទុកទិន្នន័យ ${escapeHtml(tableName)}...</div>`;
 
     try {
       lastTableData = await databaseService.fetchTableRows(tableName, {
@@ -462,7 +462,7 @@ export function createDatabaseView({ databaseService, toast }) {
       });
       renderSpreadsheet();
     } catch (err) {
-      toast.show(err.message || `Failed to load table ${tableName}`, "danger");
+      toast.show(err.message || `បរាជ័យក្នុងការផ្ទុកតារាង ${tableName}`, "danger");
     }
   }
 
@@ -484,10 +484,10 @@ export function createDatabaseView({ databaseService, toast }) {
       if (enginePill) {
         enginePill.innerHTML = `<span class="dot"></span>${escapeHtml(db.productName || "Database")} · ${escapeHtml(db.schema || "public")}`;
       }
-      if (tablesPill) tablesPill.textContent = `${summary.tableCount ?? 0} tables`;
-      if (rowsPill) rowsPill.textContent = `${Number(summary.totalRows ?? 0).toLocaleString()} rows`;
-      if (sizePill) sizePill.textContent = `Size: ${db.databaseSizePretty || "—"}`;
-      if (latestPill) latestPill.textContent = `Latest: ${summary.latestMigrationVersion || "—"}`;
+      if (tablesPill) tablesPill.textContent = `${summary.tableCount ?? 0} តារាង`;
+      if (rowsPill) rowsPill.textContent = `${Number(summary.totalRows ?? 0).toLocaleString()} ជួរ`;
+      if (sizePill) sizePill.textContent = `ទំហំ: ${db.databaseSizePretty || "—"}`;
+      if (latestPill) latestPill.textContent = `កំណែចុងក្រោយ: ${summary.latestMigrationVersion || "—"}`;
       if (navBadge) navBadge.textContent = summary.tableCount ?? 0;
 
       renderMigrationControls();
@@ -502,11 +502,11 @@ export function createDatabaseView({ databaseService, toast }) {
       }
 
       if (showToastOnSuccess) {
-        toast.show("Database metadata refreshed", "ok");
+        toast.show("បានធ្វើបច្ចុប្បន្នភាពទិន្នន័យមូលដ្ឋានទិន្នន័យ", "ok");
       }
     } catch (err) {
       if (err.status !== 401 && err.status !== 403) {
-        toast.show(err.message || "Failed to load database overview", "danger");
+        toast.show(err.message || "បរាជ័យក្នុងការផ្ទុកទិន្នន័យមូលដ្ឋានទិន្នន័យ", "danger");
       }
     } finally {
       isLoadingOverview = false;
@@ -516,27 +516,26 @@ export function createDatabaseView({ databaseService, toast }) {
   async function handleExport(tableName, format) {
     if (!tableName) return;
     try {
-      toast.show(`Exporting ${tableName} as ${format.toUpperCase()}...`, "ok");
+      toast.show(`កំពុងទាញយក ${tableName} ជា ${format.toUpperCase()}...`, "ok");
       const filename = await databaseService.exportTable(tableName, {
         format,
         search: rowSearch,
         limit: 2000
       });
-      toast.show(`Downloaded ${filename}`, "ok");
+      toast.show(`បានទាញយក ${filename} រួចរាល់`, "ok");
     } catch (err) {
-      toast.show(err.message || `Export failed for ${tableName}`, "danger");
+      toast.show(err.message || `បរាជ័យក្នុងការទាញយក ${tableName}`, "danger");
     }
   }
 
   return {
     id: "database",
-    title: "Database & Tables",
+    title: "មូលដ្ឋានទិន្នន័យ",
 
     mount() {
       const section = document.getElementById("tab-database");
       if (!section) return;
 
-      // Delegated clicks inside Database Studio
       section.addEventListener("click", async (e) => {
         const subTabBtn = e.target.closest("[data-db-subtab]");
         if (subTabBtn) {
@@ -550,7 +549,7 @@ export function createDatabaseView({ databaseService, toast }) {
           const col = lastTableData.columns?.[idx];
           if (col) {
             await navigator.clipboard?.writeText(formatPrettyValue(inspectedRow[col.name]));
-            toast.show(`Copied ${col.name}`, "ok");
+            toast.show(`បានចម្លង ${col.name}`, "ok");
           }
           return;
         }
@@ -616,9 +615,9 @@ export function createDatabaseView({ databaseService, toast }) {
       document.getElementById("dbExportSchemaBtn")?.addEventListener("click", async () => {
         try {
           const filename = await databaseService.exportSchemaSnapshot();
-          toast.show(`Downloaded ${filename}`, "ok");
+          toast.show(`បានទាញយក ${filename} រួចរាល់`, "ok");
         } catch (err) {
-          toast.show(err.message || "Failed to export schema", "danger");
+          toast.show(err.message || "បរាជ័យក្នុងការទាញយក Schema", "danger");
         }
       });
 
@@ -681,7 +680,6 @@ export function createDatabaseView({ databaseService, toast }) {
         }
       });
 
-      // Row Inspector Drawer controls
       document.getElementById("dbCloseDrawerBtn")?.addEventListener("click", closeRowDrawer);
       document.getElementById("dbRowDrawerBackdrop")?.addEventListener("click", (e) => {
         if (e.target.id === "dbRowDrawerBackdrop") closeRowDrawer();
@@ -689,7 +687,7 @@ export function createDatabaseView({ databaseService, toast }) {
       document.getElementById("dbCopyRowJsonBtn")?.addEventListener("click", async () => {
         if (!inspectedRow) return;
         await navigator.clipboard?.writeText(JSON.stringify(inspectedRow, null, 2));
-        toast.show("Copied full row JSON", "ok");
+        toast.show("បានចម្លង JSON ពេញលេញ", "ok");
       });
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {

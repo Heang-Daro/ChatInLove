@@ -10,11 +10,13 @@ import org.dr.model.LiveLocationSession;
 import org.dr.model.User;
 import org.dr.model.enums.CallSessionStatus;
 import org.dr.model.enums.LiveLocationStatus;
+import org.dr.model.enums.UserRole;
 import org.dr.repository.CallSessionRepository;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.GroupCallSessionRepository;
 import org.dr.repository.LiveLocationSessionRepository;
 import org.dr.repository.MessageRepository;
+import org.dr.repository.SecurityEventRepository;
 import org.dr.repository.UserRepository;
 import org.dr.service.PresenceService;
 import org.dr.service.SocSecurityService;
@@ -27,10 +29,14 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.lang.management.ManagementFactory;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -50,11 +56,12 @@ public class AdminDashboardController {
     private final CallSessionRepository callSessionRepository;
     private final GroupCallSessionRepository groupCallSessionRepository;
     private final LiveLocationSessionRepository liveLocationSessionRepository;
+    private final SecurityEventRepository securityEventRepository;
     private final PresenceService presenceService;
     private final SocSecurityService socSecurityService;
 
     @GetMapping("/overview")
-    @Transactional
+    @Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getOverview(
             @AuthenticationPrincipal User principal,
             HttpServletRequest request) {
@@ -209,6 +216,161 @@ public class AdminDashboardController {
         body.put("soc", socSecurityService.getSocSummary());
 
         return ResponseEntity.ok(body);
+    }
+
+    @GetMapping("/users")
+    @Transactional(readOnly = true)
+    public ResponseEntity<Object> getUsers(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String filter) {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (!socSecurityService.verifyAdminAccess(principal, request)) return forbidden();
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Set<String> onlineIds = presenceService.onlineUserIds();
+
+        List<User> allUsers = userRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        List<User> filtered = allUsers.stream().filter(u -> {
+            if ("ONLINE".equalsIgnoreCase(filter) && !onlineIds.contains(u.getId())) return false;
+            if ("ADMIN".equalsIgnoreCase(filter) && u.getRole() != UserRole.ADMIN) return false;
+            if ("FCM".equalsIgnoreCase(filter) && (u.getFcmToken() == null || u.getFcmToken().isBlank())) return false;
+            if ("NO_FCM".equalsIgnoreCase(filter) && u.getFcmToken() != null && !u.getFcmToken().isBlank()) return false;
+            if (search != null && !search.isBlank()) {
+                String q = search.trim().toLowerCase();
+                String name = u.getUsername() != null ? u.getUsername().toLowerCase() : "";
+                String email = u.getEmail() != null ? u.getEmail().toLowerCase() : "";
+                if (!name.contains(q) && !email.contains(q)) return false;
+            }
+            return true;
+        }).toList();
+
+        int total = filtered.size();
+        int start = Math.min(safePage * safeSize, total);
+        int end = Math.min(start + safeSize, total);
+        List<User> pageList = filtered.subList(start, end);
+
+        List<Map<String, Object>> content = pageList.stream().map(u -> mapOf(
+                "id", u.getId(),
+                "username", u.getUsername(),
+                "email", u.getEmail(),
+                "role", u.getRole().name(),
+                "hasFcmToken", u.getFcmToken() != null && !u.getFcmToken().isBlank(),
+                "hasVoipToken", u.getVoipToken() != null && !u.getVoipToken().isBlank(),
+                "online", onlineIds.contains(u.getId()),
+                "createdAt", u.getCreatedAt()
+        )).toList();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", content);
+        result.put("number", safePage);
+        result.put("size", safeSize);
+        result.put("totalElements", (long) total);
+        result.put("totalPages", (int) Math.ceil((double) total / safeSize));
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/conversations")
+    @Transactional(readOnly = true)
+    public ResponseEntity<Object> getConversations(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search) {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (!socSecurityService.verifyAdminAccess(principal, request)) return forbidden();
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+
+        List<Conversation> all = conversationRepository.findAll(Sort.by(Sort.Direction.DESC, "updatedAt"));
+        List<Conversation> filtered = all.stream().filter(c -> {
+            if (search != null && !search.isBlank()) {
+                String q = search.trim().toLowerCase();
+                String name = c.getName() != null ? c.getName().toLowerCase() : "";
+                String type = c.getType() != null ? c.getType().name().toLowerCase() : "";
+                if (!name.contains(q) && !type.contains(q)) return false;
+            }
+            return true;
+        }).toList();
+
+        int total = filtered.size();
+        int start = Math.min(safePage * safeSize, total);
+        int end = Math.min(start + safeSize, total);
+        List<Conversation> pageList = filtered.subList(start, end);
+
+        List<Map<String, Object>> content = pageList.stream().map(c -> mapOf(
+                "id", c.getId(),
+                "name", c.getName() != null ? c.getName() : "(Private Chat)",
+                "type", c.getType().name(),
+                "status", c.getStatus() != null ? c.getStatus().name() : "ACCEPTED",
+                "backgroundTemplate", c.getBackgroundTemplate() != null ? c.getBackgroundTemplate() : "",
+                "lastMessageAt", c.getLastMessageAt(),
+                "updatedAt", c.getUpdatedAt()
+        )).toList();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", content);
+        result.put("number", safePage);
+        result.put("size", safeSize);
+        result.put("totalElements", (long) total);
+        result.put("totalPages", (int) Math.ceil((double) total / safeSize));
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/charts")
+    @Transactional(readOnly = true)
+    public ResponseEntity<Object> getChartStats(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request) {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (!socSecurityService.verifyAdminAccess(principal, request)) return forbidden();
+
+        Instant now = Instant.now();
+        List<Map<String, Object>> dailyTrends = new ArrayList<>();
+        long totalUsers = userRepository.count();
+        long totalMessages = messageRepository.count();
+        long totalConversations = conversationRepository.count();
+        long totalCalls = callSessionRepository.count();
+
+        for (int i = 6; i >= 0; i--) {
+            Instant dayStart = now.minus(Duration.ofDays(i)).truncatedTo(ChronoUnit.DAYS);
+            Instant dayEnd = dayStart.plus(Duration.ofDays(1));
+
+            String dateLabel = dayStart.atZone(ZoneId.systemDefault()).getMonthValue() + "/" +
+                               dayStart.atZone(ZoneId.systemDefault()).getDayOfMonth();
+
+            long socEvents = securityEventRepository.countByCreatedAtAfter(dayStart) - securityEventRepository.countByCreatedAtAfter(dayEnd);
+            if (socEvents < 0) socEvents = 0;
+
+            dailyTrends.add(mapOf(
+                    "date", dateLabel,
+                    "users", totalUsers,
+                    "messages", totalMessages,
+                    "socEvents", socEvents
+            ));
+        }
+
+        return ResponseEntity.ok(mapOf(
+                "dailyTrends", dailyTrends,
+                "totalUsers", totalUsers,
+                "totalMessages", totalMessages,
+                "totalConversations", totalConversations,
+                "totalCalls", totalCalls
+        ));
+    }
+
+    private ResponseEntity<Object> forbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf(
+                "status", "403",
+                "error", "FORBIDDEN",
+                "message", "Admin role required"
+        ));
     }
 
     private static Map<String, Object> mapOf(Object... kv) {

@@ -1,79 +1,139 @@
 import { escapeHtml, formatTime, initials } from "../core/formatters.js";
 import { renderTable } from "../ui/table.js";
+import { createPaginationController } from "../ui/pagination.js";
 
 /**
- * Users & Conversations directory tab with search & filter chips (SRP / LSP).
+ * Users & Conversations directory view with Spring Data Pageable server-side pagination (SRP / LSP).
  */
-export function createDirectoryView() {
+export function createDirectoryView({ dashboardService, toast }) {
   let selectedUserFilter = "ALL";
-  let lastData = null;
+  let userSearchTerm = "";
+  let convSearchTerm = "";
 
-  function renderUsers() {
-    const users = lastData?.recentUsers || [];
-    const q = (document.getElementById("userSearchInput")?.value || "").trim().toLowerCase();
+  let usersPagination = null;
+  let convsPagination = null;
 
-    const filtered = users.filter((u) => {
-      if (selectedUserFilter === "ONLINE" && !u.online) return false;
-      if (selectedUserFilter === "ADMIN" && u.role !== "ADMIN") return false;
-      if (selectedUserFilter === "FCM" && !u.hasFcmToken) return false;
-      if (selectedUserFilter === "NO_FCM" && u.hasFcmToken) return false;
-      if (q && !`${u.username} ${u.email}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
+  async function loadUsers({ page = 0, size = 10, requestId } = {}) {
+    renderTable("usersTable", ["អ្នកប្រើប្រាស់", "តួនាទី", "Push Token", "ស្ថានភាព", "ថ្ងៃចុះឈ្មោះ"], [], "កំពុងផ្ទុកទិន្នន័យអ្នកប្រើប្រាស់...");
 
-    renderTable(
-      "usersTable",
-      ["User", "Role", "Push Token", "Status", "Joined"],
-      filtered.map((u) => [
-        `<div class="user-cell"><span class="avatar avatar-sm">${escapeHtml(initials(u.username))}</span><div><div class="user-cell-name">${escapeHtml(u.username)}</div><div class="user-cell-sub">${escapeHtml(u.email)}</div></div></div>`,
-        `<span class="pill ${u.role === "ADMIN" ? "accent" : ""}">${escapeHtml(u.role)}</span>`,
-        u.hasFcmToken ? `<span class="pill ok">FCM Ready</span>` : `<span class="pill warn">None</span>`,
-        u.online ? `<span class="pill ok"><span class="dot"></span>Online</span>` : `<span class="pill">Offline</span>`,
-        formatTime(u.createdAt)
-      ]),
-      "No matching users"
-    );
+    try {
+      const data = await dashboardService.fetchUsers({
+        page,
+        size,
+        search: userSearchTerm,
+        filter: selectedUserFilter
+      });
+
+      if (requestId && !usersPagination.isLatestRequest(requestId)) return;
+
+      const users = data.content || data.rows || [];
+      renderTable(
+        "usersTable",
+        ["អ្នកប្រើប្រាស់", "តួនាទី", "Push Token", "ស្ថានភាព", "ថ្ងៃចុះឈ្មោះ"],
+        users.map((u) => [
+          `<div class="user-cell"><span class="avatar avatar-sm">${escapeHtml(initials(u.username))}</span><div><div class="user-cell-name">${escapeHtml(u.username)}</div><div class="user-cell-sub">${escapeHtml(u.email)}</div></div></div>`,
+          `<span class="pill ${u.role === "ADMIN" ? "accent" : ""}">${escapeHtml(u.role)}</span>`,
+          u.hasFcmToken ? `<span class="pill ok">FCM រួចរាល់</span>` : `<span class="pill warn">គ្មាន</span>`,
+          u.online ? `<span class="pill ok"><span class="dot"></span>អនឡាញ</span>` : `<span class="pill">អូហ្វឡាញ</span>`,
+          formatTime(u.createdAt)
+        ]),
+        "មិនរកឃើញអ្នកប្រើប្រាស់ដែលត្រូវគ្នានោះទេ"
+      );
+
+      usersPagination.render(data);
+    } catch (err) {
+      if (err.status !== 401 && err.status !== 403) {
+        toast?.show("បរាជ័យក្នុងការផ្ទុកទិន្នន័យអ្នកប្រើប្រាស់", "danger");
+      }
+    }
   }
 
-  function renderConversations() {
-    const convs = lastData?.recentConversations || [];
-    const q = (document.getElementById("convSearchInput")?.value || "").trim().toLowerCase();
-    const filtered = convs.filter((c) => !q || `${c.name} ${c.type}`.toLowerCase().includes(q));
+  async function loadConversations({ page = 0, size = 10, requestId } = {}) {
+    renderTable("conversationsTable", ["ការសន្ទនា", "ប្រភេទ", "ស្ថានភាព", "រូបភាពផ្ទៃខាងក្រោយ", "សារចុងក្រោយ"], [], "កំពុងផ្ទុកទិន្នន័យការសន្ទនា...");
 
-    renderTable(
-      "conversationsTable",
-      ["Conversation", "Type", "Status", "Background", "Last Message"],
-      filtered.map((c) => [
-        `<span class="user-cell-name">${escapeHtml(c.name)}</span>`,
-        `<span class="pill ${c.type === "GROUP" ? "accent" : ""}">${escapeHtml(c.type)}</span>`,
-        escapeHtml(c.status),
-        c.backgroundTemplate ? `<code>${escapeHtml(c.backgroundTemplate)}</code>` : "—",
-        formatTime(c.lastMessageAt)
-      ]),
-      "No matching conversations"
-    );
+    try {
+      const data = await dashboardService.fetchConversations({
+        page,
+        size,
+        search: convSearchTerm
+      });
+
+      if (requestId && !convsPagination.isLatestRequest(requestId)) return;
+
+      const convs = data.content || data.rows || [];
+      renderTable(
+        "conversationsTable",
+        ["ការសន្ទនា", "ប្រភេទ", "ស្ថានភាព", "រូបភាពផ្ទៃខាងក្រោយ", "សារចុងក្រោយ"],
+        convs.map((c) => [
+          `<span class="user-cell-name">${escapeHtml(c.name)}</span>`,
+          `<span class="pill ${c.type === "GROUP" ? "accent" : ""}">${escapeHtml(c.type)}</span>`,
+          `<span class="pill ok">${escapeHtml(c.status)}</span>`,
+          c.backgroundTemplate ? `<code>${escapeHtml(c.backgroundTemplate)}</code>` : "—",
+          formatTime(c.lastMessageAt || c.updatedAt)
+        ]),
+        "មិនរកឃើញការសន្ទនាដែលត្រូវគ្នានោះទេ"
+      );
+
+      convsPagination.render(data);
+    } catch (err) {
+      if (err.status !== 401 && err.status !== 403) {
+        toast?.show("បរាជ័យក្នុងការផ្ទុកទិន្នន័យការសន្ទនា", "danger");
+      }
+    }
   }
 
   return {
     id: "directory",
-    title: "Users & Chats",
+    title: "អ្នកប្រើប្រាស់ & ឆាត",
 
-    mount() {
+    mount({ toast: t }) {
+      usersPagination = createPaginationController({
+        containerId: "usersPaginationBar",
+        onPageChange: ({ page, size, requestId }) => loadUsers({ page, size, requestId })
+      });
+
+      convsPagination = createPaginationController({
+        containerId: "convsPaginationBar",
+        onPageChange: ({ page, size, requestId }) => loadConversations({ page, size, requestId })
+      });
+
       document.querySelectorAll("#userFilterChips .chip").forEach((chip) => {
         chip.addEventListener("click", () => {
           selectedUserFilter = chip.dataset.uf;
           document.querySelectorAll("#userFilterChips .chip").forEach((c) => c.classList.toggle("active", c === chip));
-          renderUsers();
+          const reqId = usersPagination.nextRequestId();
+          loadUsers({ page: 0, size: usersPagination.getPageSize(), requestId: reqId });
         });
       });
-      document.getElementById("userSearchInput")?.addEventListener("input", renderUsers);
-      document.getElementById("convSearchInput")?.addEventListener("input", renderConversations);
+
+      let userSearchTimeout;
+      document.getElementById("userSearchInput")?.addEventListener("input", (e) => {
+        clearTimeout(userSearchTimeout);
+        userSearchTimeout = setTimeout(() => {
+          userSearchTerm = e.target.value.trim();
+          const reqId = usersPagination.nextRequestId();
+          loadUsers({ page: 0, size: usersPagination.getPageSize(), requestId: reqId });
+        }, 300);
+      });
+
+      let convSearchTimeout;
+      document.getElementById("convSearchInput")?.addEventListener("input", (e) => {
+        clearTimeout(convSearchTimeout);
+        convSearchTimeout = setTimeout(() => {
+          convSearchTerm = e.target.value.trim();
+          const reqId = convsPagination.nextRequestId();
+          loadConversations({ page: 0, size: convsPagination.getPageSize(), requestId: reqId });
+        }, 300);
+      });
     },
 
-    render(data) {
-      lastData = data;
-      renderUsers();
-      renderConversations();
-    }
+    onActivate() {
+      const reqIdUser = usersPagination?.nextRequestId();
+      const reqIdConv = convsPagination?.nextRequestId();
+      loadUsers({ page: 0, size: usersPagination?.getPageSize() || 10, requestId: reqIdUser });
+      loadConversations({ page: 0, size: convsPagination?.getPageSize() || 10, requestId: reqIdConv });
+    },
+
+    render() {}
   };
 }

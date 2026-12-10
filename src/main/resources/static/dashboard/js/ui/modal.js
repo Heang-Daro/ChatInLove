@@ -1,5 +1,5 @@
 /**
- * Manages Ban IP, Purge Spam Bots, and generic Confirm modals (SRP / DIP).
+ * Manages Ban IP, Purge Spam Bots, and generic Confirm modals in Khmer (SRP / DIP).
  */
 export function createModalController({ socService, toast, onMutated }) {
   const banModal = document.getElementById("banModal");
@@ -17,7 +17,7 @@ export function createModalController({ socService, toast, onMutated }) {
 
   function openBan(prefillIp = "") {
     document.getElementById("mBanIp").value = prefillIp;
-    document.getElementById("mBanReason").value = prefillIp ? "Suspicious activity flagged by SOC" : "";
+    document.getElementById("mBanReason").value = prefillIp ? "សកម្មភាពសង្ស័យត្រូវបានកំណត់ដោយ SOC" : "";
     document.getElementById("mBanDuration").value = "24";
     banModal?.classList.remove("hidden");
     setTimeout(() => document.getElementById("mBanIp")?.focus(), 50);
@@ -35,18 +35,17 @@ export function createModalController({ socService, toast, onMutated }) {
   }
 
   function promptUnban(ip) {
-    openConfirm("Unban IP Address", `Remove ${ip} from the active SOC blocklist?`, async () => {
+    openConfirm("ដកបម្រាមអាសយដ្ឋាន IP", `តើអ្នកប្រាកដថាចង់ដក IP ${ip} ចេញពីបញ្ជីខ្មៅ SOC ឬ?`, async () => {
       try {
         await socService.unbanIp(ip);
-        toast.show(`Unbanned ${ip}`, "ok");
+        toast.show(`បានដកបម្រាម IP ${ip} រួចរាល់`, "ok");
         onMutated?.();
       } catch (err) {
-        toast.show(err.message || "Failed to unban IP", "danger");
+        toast.show(err.message || "បរាជ័យក្នុងការដកបម្រាម IP", "danger");
       }
     });
   }
 
-  // Bind modal close buttons, backdrop clicks, and Escape key
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", closeAll);
   });
@@ -72,20 +71,20 @@ export function createModalController({ socService, toast, onMutated }) {
     const reason = document.getElementById("mBanReason").value.trim();
     const dur = document.getElementById("mBanDuration").value;
     if (!ip) {
-      toast.show("Please enter an IP address", "danger");
+      toast.show("សូមបញ្ចូលអាសយដ្ឋាន IP", "danger");
       return;
     }
     closeAll();
     try {
       await socService.banIp({
         ipAddress: ip,
-        reason,
+        reason: reason || "ការបិទដោយដៃតាម SOC",
         durationHours: dur ? parseInt(dur, 10) : null
       });
-      toast.show(`Banned IP ${ip}`, "ok");
+      toast.show(`បានបិទអាសយដ្ឋាន IP ${ip} រួចរាល់`, "ok");
       onMutated?.();
     } catch (err) {
-      toast.show(err.message || "Failed to ban IP", "danger");
+      toast.show(err.message || "បរាជ័យក្នុងការបិទ IP", "danger");
     }
   });
 
@@ -94,10 +93,10 @@ export function createModalController({ socService, toast, onMutated }) {
     closeAll();
     try {
       const result = await socService.purgeSpamUsers(domain);
-      toast.show(`Purged ${result.deleted} @${result.domain} spam user(s) (skipped ${result.skipped})`, "ok");
+      toast.show(`បានលុបគណនី Spam Bot ចំនួន ${result.deleted} (@${result.domain})`, "ok");
       onMutated?.();
     } catch (err) {
-      toast.show(err.message || "Failed to purge spam accounts", "danger");
+      toast.show(err.message || "បរាជ័យក្នុងការលុបគណនី Spam", "danger");
     }
   });
 

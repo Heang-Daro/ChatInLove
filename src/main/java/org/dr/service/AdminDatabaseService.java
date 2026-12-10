@@ -203,14 +203,17 @@ public class AdminDatabaseService {
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("tableName", tableName);
+        response.put("content", rows);
+        response.put("rows", rows);
+        response.put("number", safePage);
         response.put("page", safePage);
         response.put("size", safeSize);
+        response.put("totalElements", totalRows);
         response.put("totalRows", totalRows);
         response.put("totalPages", (int) Math.ceil((double) totalRows / safeSize));
         response.put("sortBy", orderByCol);
         response.put("sortDir", direction.toLowerCase(Locale.ROOT));
         response.put("columns", columns.stream().map(ColumnInfo::toMap).toList());
-        response.put("rows", rows);
         return response;
     }
 

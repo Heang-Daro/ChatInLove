@@ -70,11 +70,11 @@ const apiClient = createApiClient({
   getToken: () => authService?.getToken(),
   onUnauthorized: () => {
     authService?.clearToken();
-    showLoginScreen("Session expired. Please sign in again.");
+    showLoginScreen("ការចូលប្រើប្រាស់បានផុតកំណត់។ សូមចូលគណនីម្តងទៀត។");
   },
   onForbidden: () => {
     authService?.clearToken();
-    showLoginScreen("Admin access required. Add your email to ADMIN_EMAILS in Render Environment Variables.");
+    showLoginScreen("ត្រូវការសិទ្ធិជា Admin។ សូមបន្ថែមអ៊ីមែលរបស់អ្នកទៅកាន់ ADMIN_EMAILS ក្នុង Render Environment Variables។");
   }
 });
 
@@ -94,15 +94,14 @@ loginView = createLoginView({
   onAuthenticated: showDashboardScreen
 });
 
-// Open/Closed Principle: register tab views here to extend the dashboard
+// Register tab views
+const overviewView = createOverviewView({ dashboardService });
+const socView = createSocView();
+const liveMonitorView = createLiveMonitorView();
+const directoryView = createDirectoryView({ dashboardService, toast });
 const databaseView = createDatabaseView({ databaseService, toast });
-const views = [
-  createOverviewView(),
-  createSocView(),
-  createLiveMonitorView(),
-  createDirectoryView(),
-  databaseView
-];
+
+const views = [overviewView, socView, liveMonitorView, directoryView, databaseView];
 const viewMap = new Map(views.map((v) => [v.id, v]));
 
 function closeMobileSidebar() {
@@ -145,7 +144,7 @@ function renderShellChrome(data) {
   if (nameEl) nameEl.textContent = cu.username || "Admin";
   if (emailEl) emailEl.textContent = cu.email || "";
   if (syncEl) {
-    syncEl.textContent = `Updated ${formatClockTime(data.serverTime)}`;
+    syncEl.textContent = `បានធ្វើបច្ចុប្បន្នភាព ${formatClockTime(data.serverTime)}`;
     syncEl.title = formatTime(data.serverTime);
   }
 
@@ -195,7 +194,7 @@ async function loadOverview() {
   }
 }
 
-// ── Global Event Delegation (zero inline onclick handlers) ──
+// ── Global Event Delegation ──
 document.addEventListener("click", (e) => {
   const navEl = e.target.closest("[data-nav]");
   if (navEl) {
@@ -222,7 +221,7 @@ document.addEventListener("click", (e) => {
   }
 });
 
-// ── Shell Controls ──────────────────────────────────────────
+// ── Shell Controls ──
 document.getElementById("menuBtn")?.addEventListener("click", () => {
   sidebarEl?.classList.toggle("open");
   sidebarOverlayEl?.classList.toggle("hidden");
@@ -237,7 +236,7 @@ autoRefreshBtn?.addEventListener("click", () => {
   const label = document.getElementById("autoRefreshLabel");
   const dot = document.getElementById("liveDot");
   autoRefreshBtn.classList.toggle("is-paused", !next);
-  if (label) label.textContent = next ? "Live" : "Paused";
+  if (label) label.textContent = next ? "ផ្ទាល់" : "ផ្អាក";
   if (dot) {
     dot.classList.toggle("pulse", next);
   }
@@ -254,7 +253,7 @@ document.getElementById("refreshBtn")?.addEventListener("click", async () => {
   if (store.getState().activeTab === "database") {
     await databaseView.refresh();
   }
-  toast.show("Dashboard refreshed", "ok");
+  toast.show("បានធ្វើបច្ចុប្បន្នភាពទិន្នន័យ", "ok");
 });
 
 document.getElementById("logoutBtn")?.addEventListener("click", () => {
@@ -262,7 +261,7 @@ document.getElementById("logoutBtn")?.addEventListener("click", () => {
   showLoginScreen();
 });
 
-// ── Bootstrap ───────────────────────────────────────────────
+// ── Bootstrap ──
 loginView.mount();
 views.forEach((v) => v.mount({ store, toast, modals, switchTab }));
 

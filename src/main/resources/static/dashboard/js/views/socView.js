@@ -2,7 +2,7 @@ import { escapeHtml, formatTime, severityPill } from "../core/formatters.js";
 import { renderTable } from "../ui/table.js";
 
 /**
- * SOC & Security tab view with severity filtering and live search (SRP / LSP).
+ * SOC & Security tab view with Khmer terminology (SRP / LSP).
  */
 export function createSocView() {
   let selectedSeverity = "ALL";
@@ -22,11 +22,11 @@ export function createSocView() {
     });
 
     const countPill = document.getElementById("socEventCountPill");
-    if (countPill) countPill.textContent = `${filtered.length} events`;
+    if (countPill) countPill.textContent = `${filtered.length} ព្រឹត្តិការណ៍`;
 
     renderTable(
       "socEventsTable",
-      ["Time", "Severity", "Event", "IP", "Email", "Details", "Action"],
+      ["ពេលវេលា", "កម្រិត", "ព្រឹត្តិការណ៍", "IP", "អ៊ីមែល", "ព័ត៌មានលម្អិត", "សកម្មភាព"],
       filtered.map((e) => [
         formatTime(e.createdAt),
         severityPill(e.severity),
@@ -35,16 +35,16 @@ export function createSocView() {
         escapeHtml(e.email || "—"),
         `<div class="details-cell" title="${escapeHtml(e.details)}">${escapeHtml(e.details || e.path || "—")}</div>`,
         e.ipAddress
-          ? `<button class="btn btn-sm btn-danger" data-action="ban-ip" data-ip="${escapeHtml(e.ipAddress)}">Ban</button>`
+          ? `<button class="btn btn-sm btn-danger" data-action="ban-ip" data-ip="${escapeHtml(e.ipAddress)}">បិទ IP</button>`
           : "—"
       ]),
-      "No matching security events"
+      "មិនរកឃើញព្រឹត្តិការណ៍សន្តិសុខដែលត្រូវគ្នានោះទេ"
     );
   }
 
   return {
     id: "soc",
-    title: "SOC & Security",
+    title: "សន្តិសុខ SOC",
 
     mount() {
       document.querySelectorAll("#severityChips .chip").forEach((chip) => {
@@ -63,37 +63,45 @@ export function createSocView() {
       const alertsCount = soc.highCriticalAlerts24h ?? 0;
 
       const posture = document.getElementById("postureBanner");
-      posture.className = "posture-banner " + (alertsCount > 0 ? "alert" : "safe");
-      document.getElementById("postureTitle").textContent = alertsCount > 0
-        ? `Elevated Activity: ${alertsCount} High/Critical Alert(s) in 24h`
-        : "Security Posture: Healthy & Protected";
-      document.getElementById("postureDesc").textContent =
-        `${soc.activeBlockedIpsCount ?? 0} IP(s) actively blocked · Disposable email blocker ${soc.disposableEmailBlockingEnabled ? "ON" : "OFF"}`;
+      if (posture) {
+        posture.className = "posture-banner " + (alertsCount > 0 ? "alert" : "safe");
+      }
+      const postureTitle = document.getElementById("postureTitle");
+      if (postureTitle) {
+        postureTitle.textContent = alertsCount > 0
+          ? `ការព្រមានសកម្ម៖ មានការព្រមានកម្រិតខ្ពស់/គ្រោះថ្នាក់ចំនួន ${alertsCount} ក្នុង ២៤ម៉ោង`
+          : "ស្ថានភាពសន្តិសុខ៖ ប្រព័ន្ធមានសុវត្ថិភាព & ត្រូវបានការពារ";
+      }
+      const postureDesc = document.getElementById("postureDesc");
+      if (postureDesc) {
+        postureDesc.textContent =
+          `មាន ${soc.activeBlockedIpsCount ?? 0} IP ត្រូវបានបិទ · ការបិទអ៊ីមែលក្លែងក្លាយ (Disposable Email Blocker): ${soc.disposableEmailBlockingEnabled ? "បើក" : "បិទ"}`;
+      }
 
       renderTable(
         "blockedIpsTable",
-        ["IP", "Reason", "Expires", "Action"],
+        ["IP", "មូលហេតុ", "ផុតកំណត់", "សកម្មភាព"],
         (soc.blockedIps || []).map((b) => [
           `<code>${escapeHtml(b.ipAddress)}</code>`,
           `<div class="details-cell details-cell-compact" title="${escapeHtml(b.reason)}">${escapeHtml(b.reason)}</div>`,
-          b.expiresAt ? formatTime(b.expiresAt) : `<span class="pill danger">PERMANENT</span>`,
-          `<button class="btn btn-sm" data-action="unban-ip" data-ip="${escapeHtml(b.ipAddress)}">Unban</button>`
+          b.expiresAt ? formatTime(b.expiresAt) : `<span class="pill danger">អចិន្ត្រៃយ៍</span>`,
+          `<button class="btn btn-sm" data-action="unban-ip" data-ip="${escapeHtml(b.ipAddress)}">ដកបម្រាម</button>`
         ]),
-        "No IPs currently blocked"
+        "គ្មានអាសយដ្ឋាន IP ត្រូវបិទនៅពេលនេះទេ"
       );
 
       renderTable(
         "topOffendersTable",
-        ["IP", "Events (24h)", "Status", "Action"],
+        ["IP", "ព្រឹត្តិការណ៍ (២៤ម៉ោង)", "ស្ថានភាព", "សកម្មភាព"],
         (soc.topOffendingIps || []).map((o) => [
           `<code>${escapeHtml(o.ipAddress)}</code>`,
           `<strong>${escapeHtml(o.eventCount24h)}</strong>`,
-          o.blocked ? `<span class="pill danger">BANNED</span>` : `<span class="pill warn">WATCH</span>`,
+          o.blocked ? `<span class="pill danger">បានបិទ</span>` : `<span class="pill warn">តាមដាន</span>`,
           o.blocked
-            ? `<button class="btn btn-sm" data-action="unban-ip" data-ip="${escapeHtml(o.ipAddress)}">Unban</button>`
-            : `<button class="btn btn-sm btn-danger" data-action="ban-ip" data-ip="${escapeHtml(o.ipAddress)}">Ban</button>`
+            ? `<button class="btn btn-sm" data-action="unban-ip" data-ip="${escapeHtml(o.ipAddress)}">ដកបម្រាម</button>`
+            : `<button class="btn btn-sm btn-danger" data-action="ban-ip" data-ip="${escapeHtml(o.ipAddress)}">បិទ IP</button>`
         ]),
-        "No suspicious IPs in last 24h"
+        "គ្មាន IP សង្ស័យក្នុងរយៈពេល ២៤ ម៉ោងចុងក្រោយទេ"
       );
 
       renderEvents();

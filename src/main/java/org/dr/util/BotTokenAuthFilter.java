@@ -50,7 +50,8 @@ public class BotTokenAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        Optional<Bot> botOpt = botRepository.findByBotTokenWithUser(token.trim());
+        String tokenHash = org.dr.service.BotService.hashToken(token.trim());
+        Optional<Bot> botOpt = botRepository.findByBotTokenHashWithUser(tokenHash);
         if (botOpt.isEmpty()) {
             log.warn("[BotAuth] Rejected invalid X-Bot-Token on {}", uri);
             writeJsonError(response, 401, "UNAUTHORIZED", "Invalid bot token");

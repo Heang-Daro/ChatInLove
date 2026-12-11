@@ -12,8 +12,8 @@ import java.util.Optional;
 @Repository
 public interface BotRepository extends JpaRepository<Bot, String> {
 
-    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botToken = :token")
-    Optional<Bot> findByBotTokenWithUser(@Param("token") String token);
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botTokenHash = :tokenHash")
+    Optional<Bot> findByBotTokenHashWithUser(@Param("tokenHash") String tokenHash);
 
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botUser.id = :botUserId")
     Optional<Bot> findByBotUserIdWithUser(@Param("botUserId") String botUserId);
@@ -30,5 +30,5 @@ public interface BotRepository extends JpaRepository<Bot, String> {
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.isSystem = true")
     Optional<Bot> findByIsSystemTrueWithUser();
 
-    boolean existsByBotToken(String botToken);
+    boolean existsByBotTokenHash(String botTokenHash);
 }

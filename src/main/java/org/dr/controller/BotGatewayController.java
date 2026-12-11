@@ -62,7 +62,8 @@ public class BotGatewayController {
         if (headerToken == null || headerToken.isBlank()) {
             throw new InvalidCredentialsException("Missing X-Bot-Token header");
         }
-        Bot bot = botRepository.findByBotTokenWithUser(headerToken.trim())
+        String tokenHash = BotService.hashToken(headerToken.trim());
+        Bot bot = botRepository.findByBotTokenHashWithUser(tokenHash)
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid bot token"));
         if (!bot.isActive()) {
             throw new UnauthorizedException("Bot is currently disabled");

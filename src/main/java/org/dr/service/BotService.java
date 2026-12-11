@@ -20,6 +20,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -108,11 +111,12 @@ public class BotService {
                 .build();
         botUser = userRepository.save(botUser);
 
+        String rawToken = generateUniqueBotToken();
         Bot bot = Bot.builder()
                 .botUser(botUser)
                 .name(request.name().trim())
                 .description(request.description() != null ? request.description().trim() : null)
-                .botToken(generateUniqueBotToken())
+                .botTokenHash(hashToken(rawToken))
                 .commands(new ArrayList<>())
                 .autoReplyRules(new ArrayList<>())
                 .isActive(true)
@@ -120,7 +124,7 @@ public class BotService {
         bot = botRepository.save(bot);
 
         log.info("[BotPlatform] User {} created bot {} (@{})", owner.getId(), bot.getId(), botUser.getUsername());
-        return toBotResponse(bot);
+        return toBotResponse(bot, rawToken);
     }
 
     @Transactional(readOnly = true)
@@ -183,12 +187,13 @@ public class BotService {
     @Transactional
     public BotTokenResponse regenerateToken(String botId, User owner) {
         Bot bot = requireOwnedBot(botId, owner);
-        bot.setBotToken(generateUniqueBotToken());
+        String rawToken = generateUniqueBotToken();
+        bot.setBotTokenHash(hashToken(rawToken));
         bot = botRepository.saveAndFlush(bot);
         log.info("[BotPlatform] Regenerated token for bot {} by owner {}", bot.getId(), owner.getId());
         return BotTokenResponse.builder()
                 .botId(bot.getId())
-                .botToken(bot.getBotToken())
+                .botToken(rawToken)
                 .updatedAt(bot.getUpdatedAt())
                 .build();
     }
@@ -285,10 +290,25 @@ public class BotService {
         org.dr.util.WebhookSecurityValidator.validateWebhookUrl(url, allowInsecureWebhooks);
     }
 
+    public static String hashToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) return null;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(rawToken.trim().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : hash) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 algorithm not available", e);
+        }
+    }
+
     private String generateUniqueBotToken() {
         for (int attempt = 0; attempt < 5; attempt++) {
             String candidate = BOT_TOKEN_PREFIX + generateSecureRandomString(32);
-            if (!botRepository.existsByBotToken(candidate)) {
+            if (!botRepository.existsByBotTokenHash(hashToken(candidate))) {
                 return candidate;
             }
         }
@@ -302,6 +322,10 @@ public class BotService {
     }
 
     private BotResponse toBotResponse(Bot bot) {
+        return toBotResponse(bot, null);
+    }
+
+    private BotResponse toBotResponse(Bot bot, String rawToken) {
         User botUser = bot.getBotUser();
         return BotResponse.builder()
                 .id(bot.getId())
@@ -310,7 +334,7 @@ public class BotService {
                 .username(botUser.getUsername())
                 .description(bot.getDescription())
                 .ownerId(botUser.getOwnerId())
-                .botToken(bot.getBotToken())
+                .botToken(rawToken)
                 .webhookUrl(bot.getWebhookUrl())
                 .hasWebhookSecret(bot.getWebhookSecret() != null && !bot.getWebhookSecret().isBlank())
                 .commands(bot.getCommands() != null ? List.copyOf(bot.getCommands()) : List.of())

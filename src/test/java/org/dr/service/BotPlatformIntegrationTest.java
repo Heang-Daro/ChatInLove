@@ -195,7 +195,7 @@ class BotPlatformIntegrationTest {
                 .botUser(botUser)
                 .name("System Bot")
                 .description("SOC System Bot")
-                .botToken("cil_bot_systemtoken123")
+                .botTokenHash(BotService.hashToken("cil_bot_systemtoken123"))
                 .commands(new ArrayList<>())
                 .autoReplyRules(new ArrayList<>())
                 .isActive(true)
@@ -241,8 +241,8 @@ class BotPlatformIntegrationTest {
         BotTokenResponse rotated = botService.regenerateToken(created.id(), owner);
         assertThat(rotated.botToken()).startsWith("cil_bot_");
         assertThat(rotated.botToken()).isNotEqualTo(originalToken);
-        assertThat(botRepository.findByBotTokenWithUser(originalToken)).isEmpty();
-        assertThat(botRepository.findByBotTokenWithUser(rotated.botToken())).isPresent();
+        assertThat(botRepository.findByBotTokenHashWithUser(BotService.hashToken(originalToken))).isEmpty();
+        assertThat(botRepository.findByBotTokenHashWithUser(BotService.hashToken(rotated.botToken()))).isPresent();
 
         // Rejects insecure / localhost webhook URLs when allowInsecureWebhooks is false
         org.springframework.test.util.ReflectionTestUtils.setField(botService, "allowInsecureWebhooks", false);
@@ -553,6 +553,47 @@ class BotPlatformIntegrationTest {
         } catch (java.net.UnknownHostException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    @Test
+    @DisplayName("Stores bot tokens as SHA-256 hashes and encrypts webhook secrets with AES-GCM")
+    void secretsAtRestHashAndGcmEncryptionTest() {
+        // 1. Create bot
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Secret Bot", "secret_bot", "Encrypted secrets test"));
+
+        String rawToken = created.botToken();
+        assertThat(rawToken).startsWith("cil_bot_");
+
+        // 2. Verify token is stored as SHA-256 hash in DB, not plaintext
+        Bot dbBot = botRepository.findById(created.id()).orElseThrow();
+        assertThat(dbBot.getBotTokenHash()).isEqualTo(BotService.hashToken(rawToken));
+        assertThat(dbBot.getBotTokenHash()).isNotEqualTo(rawToken);
+
+        // 3. Update webhook secret
+        botService.updateBotSettings(created.id(), owner, new UpdateBotSettingsRequest(
+                null, null, "https://hooks.example-bot.test/sec", "my-super-secret-passphrase", null, null, true));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // 4. Decrypted value in Entity matches original
+        Bot reloadedBot = botRepository.findById(created.id()).orElseThrow();
+        assertThat(reloadedBot.getWebhookSecret()).isEqualTo("my-super-secret-passphrase");
+
+        // 5. Raw DB value is Base64 AES-GCM encrypted ciphertext
+        String dbSecretValue = (String) entityManager.getEntityManager()
+                .createNativeQuery("SELECT webhook_secret FROM bots WHERE id = :id")
+                .setParameter("id", created.id())
+                .getSingleResult();
+
+        assertThat(dbSecretValue).isNotEqualTo("my-super-secret-passphrase");
+        assertThat(dbSecretValue).isNotBlank();
+
+        // 6. getMyBots does NOT reveal raw token
+        List<BotResponse> myBots = botService.getMyBots(owner);
+        assertThat(myBots).hasSize(1);
+        assertThat(myBots.get(0).botToken()).isNull();
     }
 
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──

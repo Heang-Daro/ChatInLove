@@ -136,7 +136,7 @@ class SystemSocBotIntegrationTest {
                 .botUser(botUser)
                 .name("System Bot")
                 .description("Admin SOC Bot")
-                .botToken("cil_bot_systemtoken123")
+                .botTokenHash(BotService.hashToken("cil_bot_systemtoken123"))
                 .commands(new ArrayList<>())
                 .autoReplyRules(new ArrayList<>())
                 .isActive(true)

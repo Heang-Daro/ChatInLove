@@ -7,6 +7,8 @@ import org.dr.dto.bot.BotCommandDto;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import org.dr.util.WebhookSecretConverter;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,13 +37,14 @@ public class Bot {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(name = "bot_token", nullable = false, unique = true, length = 255)
-    private String botToken;
+    @Column(name = "bot_token_hash", nullable = false, unique = true, length = 64)
+    private String botTokenHash;
 
     @Column(name = "webhook_url", columnDefinition = "TEXT")
     private String webhookUrl;
 
-    @Column(name = "webhook_secret", length = 255)
+    @Convert(converter = WebhookSecretConverter.class)
+    @Column(name = "webhook_secret", length = 512)
     private String webhookSecret;
 
     @JdbcTypeCode(SqlTypes.JSON)

@@ -85,12 +85,13 @@ class AuthAlertBotIntegrationTest {
                         .ownerId(botOwner.getId())
                         .build()));
 
-        if (!botRepository.existsByBotToken("cil_bot_test_auth_alert_token_123")) {
+        String tokenHash = BotService.hashToken("cil_bot_test_auth_alert_token_123");
+        if (!botRepository.existsByBotTokenHash(tokenHash)) {
             botRepository.save(Bot.builder()
                     .botUser(alertBotUser)
                     .name("Auth Alert Bot")
                     .description("Sends register and login notifications")
-                    .botToken("cil_bot_test_auth_alert_token_123")
+                    .botTokenHash(tokenHash)
                     .isActive(true)
                     .build());
         }

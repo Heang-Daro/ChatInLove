@@ -57,7 +57,8 @@ public class AuthAlertBotService {
 
         Optional<Bot> botOpt;
         try {
-            botOpt = botRepository.findByBotTokenWithUser(authAlertBotToken.trim());
+            String tokenHash = BotService.hashToken(authAlertBotToken.trim());
+            botOpt = botRepository.findByBotTokenHashWithUser(tokenHash);
         } catch (Exception e) {
             log.warn("[AuthAlertBot] Could not resolve alert bot: {}", e.getMessage());
             return;

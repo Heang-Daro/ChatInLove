@@ -48,7 +48,7 @@ public class AdminDatabaseService {
             "password_hash", "refresh_token_hash"
     );
     private static final Set<String> MASK_PREFIX_COLUMNS = Set.of(
-            "bot_token", "webhook_secret", "fcm_token", "voip_token"
+            "bot_token", "bot_token_hash", "webhook_secret", "fcm_token", "voip_token"
     );
 
     private final DataSource dataSource;

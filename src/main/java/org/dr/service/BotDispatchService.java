@@ -41,6 +41,7 @@ public class BotDispatchService {
     private final MessageService messageService;
     private final RestClient webhookRestClient;
     private final SystemSocBotService systemSocBotService;
+    private final WebhookOutboxService webhookOutboxService;
 
     @Value("${app.bots.allow-insecure-webhooks:false}")
     private boolean allowInsecureWebhooks;
@@ -50,19 +51,28 @@ public class BotDispatchService {
             BotRepository botRepository,
             MessageService messageService,
             @Qualifier(BotPlatformConfig.BOT_WEBHOOK_REST_CLIENT) RestClient webhookRestClient,
-            SystemSocBotService systemSocBotService) {
+            SystemSocBotService systemSocBotService,
+            WebhookOutboxService webhookOutboxService) {
         this.botRepository = botRepository;
         this.messageService = messageService;
         this.webhookRestClient = webhookRestClient;
         this.systemSocBotService = systemSocBotService;
+        this.webhookOutboxService = webhookOutboxService;
     }
 
-    /** Convenience constructor for unit tests that do not need the native SOC system bot. */
+    public BotDispatchService(
+            BotRepository botRepository,
+            MessageService messageService,
+            RestClient webhookRestClient,
+            SystemSocBotService systemSocBotService) {
+        this(botRepository, messageService, webhookRestClient, systemSocBotService, null);
+    }
+
     public BotDispatchService(
             BotRepository botRepository,
             MessageService messageService,
             RestClient webhookRestClient) {
-        this(botRepository, messageService, webhookRestClient, null);
+        this(botRepository, messageService, webhookRestClient, null, null);
     }
 
     @Async(BotPlatformConfig.BOT_DISPATCH_EXECUTOR)
@@ -130,15 +140,6 @@ public class BotDispatchService {
     }
 
     private void deliverWebhook(Bot bot, BotIncomingMessageEvent event, String chatId) {
-        String webhookUrl = bot.getWebhookUrl();
-        try {
-            WebhookSecurityValidator.validateWebhookUrl(webhookUrl, allowInsecureWebhooks);
-        } catch (Exception e) {
-            log.warn("[BotDispatch] Webhook delivery skipped for bot {} due to restricted URL ({}) : {}",
-                    bot.getId(), webhookUrl, e.getMessage());
-            return;
-        }
-
         BotWebhookUpdatePayload payload = BotWebhookUpdatePayload.builder()
                 .updateId(event.messageId())
                 .message(BotWebhookUpdatePayload.WebhookMessage.builder()
@@ -155,21 +156,36 @@ public class BotDispatchService {
                         .build())
                 .build();
 
-        try {
-            RestClient.RequestBodySpec req = webhookRestClient
-                    .post()
-                    .uri(webhookUrl)
-                    .contentType(MediaType.APPLICATION_JSON);
-
-            if (bot.getWebhookSecret() != null && !bot.getWebhookSecret().isBlank()) {
-                req = req.header(WEBHOOK_SECRET_HEADER, bot.getWebhookSecret());
+        if (webhookOutboxService != null) {
+            org.dr.model.WebhookOutbox outbox = webhookOutboxService.enqueueWebhook(
+                    bot.getId(), bot.getWebhookUrl(), bot.getWebhookSecret(), payload);
+            webhookOutboxService.deliverOutboxItem(outbox);
+        } else {
+            String webhookUrl = bot.getWebhookUrl();
+            try {
+                WebhookSecurityValidator.validateWebhookUrl(webhookUrl, allowInsecureWebhooks);
+            } catch (Exception e) {
+                log.warn("[BotDispatch] Webhook delivery skipped for bot {} due to restricted URL ({}) : {}",
+                        bot.getId(), webhookUrl, e.getMessage());
+                return;
             }
 
-            req.body(payload).retrieve().toBodilessEntity();
-            log.debug("[BotDispatch] Delivered webhook update {} to bot {}", event.messageId(), bot.getId());
-        } catch (Exception e) {
-            log.warn("[BotDispatch] Webhook delivery failed for bot {} ({}): {}",
-                    bot.getId(), webhookUrl, e.getMessage());
+            try {
+                RestClient.RequestBodySpec req = webhookRestClient
+                        .post()
+                        .uri(webhookUrl)
+                        .contentType(MediaType.APPLICATION_JSON);
+
+                if (bot.getWebhookSecret() != null && !bot.getWebhookSecret().isBlank()) {
+                    req = req.header(WEBHOOK_SECRET_HEADER, bot.getWebhookSecret());
+                }
+
+                req.body(payload).retrieve().toBodilessEntity();
+                log.debug("[BotDispatch] Delivered webhook update {} to bot {}", event.messageId(), bot.getId());
+            } catch (Exception e) {
+                log.warn("[BotDispatch] Webhook delivery failed for bot {} ({}): {}",
+                        bot.getId(), webhookUrl, e.getMessage());
+            }
         }
     }
 

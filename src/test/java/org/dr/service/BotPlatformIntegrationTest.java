@@ -60,6 +60,7 @@ class BotPlatformIntegrationTest {
     @Autowired private ConversationRepository conversationRepository;
     @Autowired private ConversationMemberRepository conversationMemberRepository;
     @Autowired private MessageRepository messageRepository;
+    @Autowired private WebhookOutboxRepository webhookOutboxRepository;
     @Autowired private ConversationService conversationService;
     @Autowired private TestEntityManager entityManager;
 
@@ -594,6 +595,56 @@ class BotPlatformIntegrationTest {
         List<BotResponse> myBots = botService.getMyBots(owner);
         assertThat(myBots).hasSize(1);
         assertThat(myBots.get(0).botToken()).isNull();
+    }
+
+    @Test
+    @DisplayName("Outbox enqueues webhook, keeps updateId stable across retries, and caps at max 5 attempts with exponential backoff")
+    void webhookOutboxRetriesAndStableUpdateId() {
+        WebhookOutboxService outboxService = new WebhookOutboxService(
+                webhookOutboxRepository, RestClient.builder().build());
+        org.springframework.test.util.ReflectionTestUtils.setField(outboxService, "allowInsecureWebhooks", true);
+
+        BotWebhookUpdatePayload payload = BotWebhookUpdatePayload.builder()
+                .updateId("msg-uuid-999")
+                .message(BotWebhookUpdatePayload.WebhookMessage.builder()
+                        .messageId("msg-uuid-999")
+                        .chatId("c1")
+                        .text("/test")
+                        .build())
+                .build();
+
+        // 1. Enqueue outbox item
+        org.dr.model.WebhookOutbox outbox = outboxService.enqueueWebhook(
+                "bot-1", "https://invalid-host-will-fail.test/hook", "secret", payload);
+
+        assertThat(outbox.getId()).isNotBlank();
+        assertThat(outbox.getAttempts()).isEqualTo(0);
+        assertThat(outbox.getPayload().updateId()).isEqualTo("msg-uuid-999");
+        assertThat(outbox.getStatus()).isEqualTo(org.dr.model.WebhookOutbox.OutboxStatus.PENDING);
+
+        // 2. Attempt 1 fails -> attempt = 1, nextRetryAt set with backoff, updateId remains stable
+        outboxService.deliverOutboxItem(outbox);
+        org.dr.model.WebhookOutbox item1 = webhookOutboxRepository.findById(outbox.getId()).orElseThrow();
+        assertThat(item1.getAttempts()).isEqualTo(1);
+        assertThat(item1.getStatus()).isEqualTo(org.dr.model.WebhookOutbox.OutboxStatus.PENDING);
+        assertThat(item1.getPayload().updateId()).isEqualTo("msg-uuid-999");
+
+        // 3. Retry until max attempts (5) -> status becomes FAILED
+        outboxService.deliverOutboxItem(item1); // 2
+        outboxService.deliverOutboxItem(item1); // 3
+        outboxService.deliverOutboxItem(item1); // 4
+        outboxService.deliverOutboxItem(item1); // 5 -> FAILED
+
+        org.dr.model.WebhookOutbox itemFinal = webhookOutboxRepository.findById(outbox.getId()).orElseThrow();
+        assertThat(itemFinal.getAttempts()).isEqualTo(5);
+        assertThat(itemFinal.getStatus()).isEqualTo(org.dr.model.WebhookOutbox.OutboxStatus.FAILED);
+        assertThat(itemFinal.getPayload().updateId()).isEqualTo("msg-uuid-999");
+
+        // 4. Verify exponential backoff calculation
+        assertThat(WebhookOutboxService.calculateExponentialBackoff(1)).isEqualTo(java.time.Duration.ofSeconds(5));
+        assertThat(WebhookOutboxService.calculateExponentialBackoff(2)).isEqualTo(java.time.Duration.ofSeconds(20));
+        assertThat(WebhookOutboxService.calculateExponentialBackoff(3)).isEqualTo(java.time.Duration.ofSeconds(80));
+        assertThat(WebhookOutboxService.calculateExponentialBackoff(4)).isEqualTo(java.time.Duration.ofSeconds(320));
     }
 
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──

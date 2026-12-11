@@ -5,6 +5,7 @@ import lombok.Builder;
 import org.dr.model.enums.MessageType;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 @Builder
@@ -31,25 +32,27 @@ public record MessageResponse(
         String encryptionAlgorithm,
         Integer senderKeyVersion,
         String encryptionIv,
-        Map<String, Object> metadata
+        Map<String, Object> metadata,
+        List<MessageReactionResponse> reactions,
+        ReplyToMessageSummary replyToMessage
 ) {
-    /** Backwards compatible constructor without sequence id, encryption, or metadata fields. */
+    /** Backwards compatible constructor without sequence id, encryption, metadata, reactions, or replyTo. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
-                editedAt, deletedAt, relatedCallId, null, false, null, null, null, null);
+                editedAt, deletedAt, relatedCallId, null, false, null, null, null, null, null, null);
     }
 
-    /** Backwards compatible constructor without encryption or metadata fields. */
+    /** Backwards compatible constructor without encryption, metadata, reactions, or replyTo. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId, Long sequenceId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
-                editedAt, deletedAt, relatedCallId, sequenceId, false, null, null, null, null);
+                editedAt, deletedAt, relatedCallId, sequenceId, false, null, null, null, null, null, null);
     }
 
-    /** Backwards compatible constructor without metadata field. */
+    /** Backwards compatible constructor without reactions or replyTo. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId, Long sequenceId,
@@ -57,6 +60,6 @@ public record MessageResponse(
                            String encryptionIv) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
                 editedAt, deletedAt, relatedCallId, sequenceId, isEncrypted, encryptionAlgorithm,
-                senderKeyVersion, encryptionIv, null);
+                senderKeyVersion, encryptionIv, null, null, null);
     }
 }

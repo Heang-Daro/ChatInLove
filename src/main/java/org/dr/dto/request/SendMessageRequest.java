@@ -30,17 +30,27 @@ public record SendMessageRequest(
         Map<String, Object> metadata,
 
         @Size(max = 256, message = "callbackData must be at most 256 characters")
-        String callbackData
+        String callbackData,
+
+        @Size(max = 36, message = "replyToMessageId must be at most 36 characters")
+        String replyToMessageId
 ) {
     /** Backwards-compatible constructor for unencrypted messages. */
     public SendMessageRequest(String content, MessageType messageType) {
-        this(content, messageType, false, null, null, null, null, null);
+        this(content, messageType, false, null, null, null, null, null, null);
     }
 
-    /** Backwards-compatible constructor without metadata / callbackData. */
+    /** Backwards-compatible constructor without replyToMessageId. */
+    public SendMessageRequest(String content, MessageType messageType, Boolean isEncrypted,
+                              String encryptionAlgorithm, Integer senderKeyVersion, String encryptionIv,
+                              Map<String, Object> metadata, String callbackData) {
+        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, metadata, callbackData, null);
+    }
+
+    /** Backwards-compatible constructor without metadata / callbackData / replyToMessageId. */
     public SendMessageRequest(String content, MessageType messageType, Boolean isEncrypted,
                               String encryptionAlgorithm, Integer senderKeyVersion, String encryptionIv) {
-        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, null, null);
+        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, null, null, null);
     }
 
     @AssertTrue(message = "Unencrypted message content must not exceed 16384 characters")

@@ -76,6 +76,9 @@ public class SignalingController {
     private final MessageService messageService;
     private final ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.dr.service.UserBlockService userBlockService;
+
     @Value("${app.signal.mode:log}")
     private String signalMode = "log";
 
@@ -108,6 +111,11 @@ public class SignalingController {
 
         String msgType = payload.getOrDefault("type", "UNKNOWN").toString().trim();
         log.debug("[Signal] {} {} → {}", msgType, callerId, targetUserId);
+
+        if (userBlockService != null && userBlockService.isBlocked(callerId, targetUserId)) {
+            log.warn("[Signal] Blocked signal type={} between caller={} and target={}", msgType, callerId, targetUserId);
+            return;
+        }
 
         if (isServerOriginatedOnly(msgType)) {
             log.warn("[Signal] Blocked server-only signal type={} attempted by user={} toward target={}",

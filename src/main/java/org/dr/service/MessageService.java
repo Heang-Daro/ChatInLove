@@ -7,7 +7,9 @@ import org.dr.dto.bot.InlineKeyboardButtonDto;
 import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.response.ConversationResponse;
+import org.dr.dto.response.MessageReactionResponse;
 import org.dr.dto.response.MessageResponse;
+import org.dr.dto.response.ReplyToMessageSummary;
 import org.dr.exception.BotE2eeUnsupportedException;
 import org.dr.exception.E2eeRequiredException;
 import org.dr.exception.ResourceNotFoundException;
@@ -22,6 +24,7 @@ import org.dr.model.enums.MessageType;
 import org.dr.repository.ConversationMemberRepository;
 import org.dr.repository.ConversationRepository;
 import org.dr.repository.MediaObjectRepository;
+import org.dr.repository.MessageReactionRepository;
 import org.dr.repository.MessageRepository;
 import org.dr.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +63,12 @@ public class MessageService {
     private final FcmService fcmService;
     private final ApplicationEventPublisher eventPublisher;
     private final MediaObjectRepository mediaObjectRepository;
+
+    @Autowired(required = false)
+    private UserBlockService userBlockService;
+
+    @Autowired(required = false)
+    private MessageReactionRepository messageReactionRepository;
 
     @Value("${app.e2ee.enforce:false}")
     private boolean e2eeEnforce = false;
@@ -129,6 +138,19 @@ public class MessageService {
             }
             if (messageRepository.findFirstByConversationIdOrderByCreatedAtDesc(conversationId).isPresent()) {
                 throw new UnauthorizedException("Only one message can be sent with a chat request");
+            }
+        }
+
+        // Block check in private conversation
+        if (conversation.getType() == ConversationType.PRIVATE && userBlockService != null) {
+            String otherUserId = conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId)
+                    .stream()
+                    .map(m -> m.getUser().getId())
+                    .filter(id -> !id.equals(senderId))
+                    .findFirst()
+                    .orElse(null);
+            if (otherUserId != null && userBlockService.isBlocked(senderId, otherUserId)) {
+                throw new UnauthorizedException("Cannot send message: User is blocked");
             }
         }
 
@@ -352,6 +374,29 @@ public class MessageService {
     public void markAllMessagesAsRead(String conversationId) { messageRepository.markAllAsRead(conversationId); }
 
     public MessageResponse toResponse(Message message) {
+        List<MessageReactionResponse> reactions = null;
+        if (messageReactionRepository != null) {
+            reactions = messageReactionRepository.findByMessageIdWithUser(message.getId())
+                    .stream()
+                    .map(r -> new MessageReactionResponse(r.getEmoji(), r.getUser().getId(), r.getUser().getUsername()))
+                    .toList();
+            if (reactions.isEmpty()) reactions = null;
+        }
+
+        ReplyToMessageSummary replyToSummary = null;
+        if (message.getMetadata() != null && message.getMetadata().get("replyToMessageId") instanceof String replyId && !replyId.isBlank()) {
+            replyToSummary = messageRepository.findById(replyId.trim())
+                    .map(rm -> ReplyToMessageSummary.builder()
+                            .id(rm.getId())
+                            .senderId(rm.getSender().getId())
+                            .senderUsername(rm.getSender().getUsername())
+                            .type(rm.getType())
+                            .content(rm.getContent())
+                            .isEncrypted(rm.isEncrypted())
+                            .build())
+                    .orElse(null);
+        }
+
         return MessageResponse.builder()
                 .id(message.getId())
                 .conversationId(message.getConversation().getId())
@@ -370,6 +415,8 @@ public class MessageService {
                 .senderKeyVersion(message.getSenderKeyVersion())
                 .encryptionIv(message.getEncryptionIv())
                 .metadata(message.getMetadata())
+                .reactions(reactions)
+                .replyToMessage(replyToSummary)
                 .build();
     }
 
@@ -494,6 +541,12 @@ public class MessageService {
                 metadata = new LinkedHashMap<>();
             }
             metadata.putIfAbsent("callbackData", request.callbackData().trim());
+        }
+        if (request.replyToMessageId() != null && !request.replyToMessageId().isBlank()) {
+            if (metadata == null) {
+                metadata = new LinkedHashMap<>();
+            }
+            metadata.putIfAbsent("replyToMessageId", request.replyToMessageId().trim());
         }
         return metadata;
     }

@@ -121,9 +121,12 @@ public class SystemSocBotService {
             return false;
         }
 
-        String targetChatId = event.conversationType() == ConversationType.GROUP
-                ? event.conversationId()
-                : event.senderId();
+        // SOC bot stays completely silent in group conversations
+        if (event.conversationType() == ConversationType.GROUP) {
+            return true;
+        }
+
+        String targetChatId = event.senderId();
         String botUserId = bot.getBotUser().getId();
 
         User sender = userRepository.findById(event.senderId()).orElse(null);

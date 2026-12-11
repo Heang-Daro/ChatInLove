@@ -47,6 +47,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.dr.model.Bot;
+import org.dr.model.enums.ConversationMemberRole;
+import org.dr.model.enums.ConversationType;
+import org.dr.repository.BotRepository;
+import org.dr.repository.ConversationMemberRepository;
+import org.dr.repository.ConversationRepository;
+import org.dr.repository.MessageRepository;
+import org.dr.repository.UserRepository;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -55,6 +64,7 @@ public class ConversationService {
     private final ConversationMemberRepository conversationMemberRepository;
     private final MessageRepository messageRepository;
     private final UserRepository userRepository;
+    private final BotRepository botRepository;
 
     @Autowired(required = false)
     @Lazy
@@ -134,6 +144,12 @@ public class ConversationService {
                 if (!memberId.equals(userId)) {
                     User memberUser = userRepository.findById(memberId)
                             .orElseThrow(() -> new ResourceNotFoundException("User not found: " + memberId));
+                    if (memberUser.isBot()) {
+                        Bot memberBot = botRepository.findByBotUserIdWithUser(memberUser.getId()).orElse(null);
+                        if (memberBot != null && memberBot.isSystem()) {
+                            throw new IllegalArgumentException("System bot cannot be added to group conversations");
+                        }
+                    }
                     addMember(conversation, memberUser, ConversationMemberRole.MEMBER);
                 }
             }
@@ -214,8 +230,14 @@ public class ConversationService {
             for (String targetUserId : request.userIds()) {
                 if (targetUserId == null || targetUserId.isBlank()) continue;
                 User targetUser = userRepository.findById(targetUserId.trim()).orElse(null);
-                if (targetUser != null && targetUser.isBot() && !isPrivilegedRole(actor.getRole())) {
-                    throw new UnauthorizedException("Only group owners or admins can add a bot to a group");
+                if (targetUser != null && targetUser.isBot()) {
+                    Bot targetBot = botRepository.findByBotUserIdWithUser(targetUser.getId()).orElse(null);
+                    if (targetBot != null && targetBot.isSystem()) {
+                        throw new IllegalArgumentException("System bot cannot be added to group conversations");
+                    }
+                    if (!isPrivilegedRole(actor.getRole())) {
+                        throw new UnauthorizedException("Only group owners or admins can add a bot to a group");
+                    }
                 }
             }
         }

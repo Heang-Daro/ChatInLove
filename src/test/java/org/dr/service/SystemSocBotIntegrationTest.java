@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
@@ -256,6 +257,45 @@ class SystemSocBotIntegrationTest {
         assertThat(messagingTemplate.userMessages)
                 .filteredOn(m -> m.user().equals(adminUser.getId()) && m.destination().equals("/queue/messages"))
                 .anySatisfy(m -> assertThat(((MessageResponse) m.payload()).content()).contains("Unbanned IP 203.0.113.55"));
+    }
+
+    @Test
+    @DisplayName("Rejects adding system bot to group conversations and stays silent in existing groups")
+    void rejectsAddingSystemBotToGroupAndStaysSilentInGroup() {
+        // 1. Attempt to add system bot in addMembers -> rejected
+        org.dr.dto.response.ConversationResponse group = conversationService.createGroupConversation(
+                adminUser.getId(),
+                new org.dr.dto.request.CreateGroupConversationRequest("SOC Admin Group", "Desc", List.of(regularUser.getId()))
+        );
+
+        assertThatThrownBy(() -> conversationService.addMembers(
+                group.id(),
+                adminUser.getId(),
+                new org.dr.dto.request.AddMembersRequest(List.of(systemBot.getBotUser().getId()), null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("System bot cannot be added to group conversations");
+
+        // 2. Attempt to add system bot during group creation -> rejected
+        assertThatThrownBy(() -> conversationService.createGroupConversation(
+                adminUser.getId(),
+                new org.dr.dto.request.CreateGroupConversationRequest("New SOC Group", "Desc", List.of(systemBot.getBotUser().getId()))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("System bot cannot be added to group conversations");
+
+        // 3. System bot stays completely silent if dispatched a group message
+        messagingTemplate.clear();
+        botDispatchService.dispatchToBot(BotIncomingMessageEvent.builder()
+                .messageId("m10")
+                .conversationId(group.id())
+                .conversationType(ConversationType.GROUP)
+                .botUserId(systemBot.getBotUser().getId())
+                .senderId(adminUser.getId())
+                .senderName(adminUser.getUsername())
+                .text("/status")
+                .sentAt(Instant.now())
+                .build());
+
+        assertThat(messagingTemplate.userMessages).isEmpty();
     }
 
     private static class RecordingTemplate extends SimpMessagingTemplate {

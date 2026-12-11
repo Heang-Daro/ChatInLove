@@ -647,6 +647,21 @@ class BotPlatformIntegrationTest {
         assertThat(WebhookOutboxService.calculateExponentialBackoff(4)).isEqualTo(java.time.Duration.ofSeconds(320));
     }
 
+    @Test
+    @DisplayName("Rejects encrypted messages in private bot chat with BOT_E2EE_UNSUPPORTED exception")
+    void rejectsEncryptedMessagesInPrivateBotChat() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("E2EE Test Bot", "e2ee_test_bot", null));
+
+        // User attempts to send encrypted message in private bot conversation -> BOT_E2EE_UNSUPPORTED
+        assertThatThrownBy(() -> messageService.sendPrivateMessage(
+                otherUser.getId(),
+                new CreatePrivateConversationRequest(created.botUserId()),
+                new SendMessageRequest("encrypted-content", MessageType.TEXT, true, "X25519-AES-GCM", 1, "iv-1", null, null)))
+                .isInstanceOf(org.dr.exception.BotE2eeUnsupportedException.class)
+                .hasMessageContaining("Private bot chats do not support end-to-end encryption");
+    }
+
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──
 
     private static class RecordingMessagingTemplate extends SimpMessagingTemplate {

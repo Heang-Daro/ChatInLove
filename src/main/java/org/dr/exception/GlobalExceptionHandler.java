@@ -138,6 +138,19 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(BotE2eeUnsupportedException.class)
+    public ResponseEntity<ErrorResponse> handleBotE2eeUnsupported(
+            BotE2eeUnsupportedException ex, WebRequest request) {
+        log.warn("Rejected encrypted message in bot chat: {}", ex.getMessage());
+        ErrorResponse error = ErrorResponse.builder()
+                .status("400")
+                .error("BOT_E2EE_UNSUPPORTED")
+                .message(ex.getMessage())
+                .timestamp(System.currentTimeMillis())
+                .build();
+        return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponse> handleIllegalState(
             IllegalStateException ex, WebRequest request) {

@@ -13,7 +13,7 @@ Complete backend API specification for the **chatInLove** chat application with 
 ---
 
 ## Bot Platform & E2EE Enforcement Rules
-- **Private Bot Chats**: Exempt from E2EE enforcement when `app.e2ee.enforce=true`.
+- **Private Bot Chats**: Clients MUST send plaintext messages (`isEncrypted: false`). Attempting to send `isEncrypted: true` in a private bot conversation is rejected with HTTP 400 and error code `BOT_E2EE_UNSUPPORTED`. Clients MUST inform the user that private chats with bots are not end-to-end encrypted.
 - **Group Chats with Bots**: E2EE enforcement is strictly preserved. Under enforced E2EE, group bots cannot read encrypted commands since the server cannot decrypt them. Group bots receive only slash commands (`/command`) and callbackData in unencrypted messages.
 - **Bot Group Membership**: Only group OWNER or ADMIN users may add a bot to a group conversation.
 

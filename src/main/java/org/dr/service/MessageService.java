@@ -8,6 +8,7 @@ import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.SendMessageRequest;
 import org.dr.dto.response.ConversationResponse;
 import org.dr.dto.response.MessageResponse;
+import org.dr.exception.BotE2eeUnsupportedException;
 import org.dr.exception.E2eeRequiredException;
 import org.dr.exception.ResourceNotFoundException;
 import org.dr.exception.UnauthorizedException;
@@ -137,6 +138,12 @@ public class MessageService {
         // The active members are loaded with their user in ONE query (no N+1).
         List<ConversationMember> members =
                 conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
+
+        boolean isPrivateBotChat = conversation.getType() == ConversationType.PRIVATE && members.stream()
+                .anyMatch(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot());
+        if (isPrivateBotChat && encrypted) {
+            throw new BotE2eeUnsupportedException("Private bot chats do not support end-to-end encryption. Send messages in plaintext.");
+        }
 
         enforceE2eeIfRequired(conversation, sender, members, msgType, request);
 
@@ -302,6 +309,14 @@ public class MessageService {
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found"));
         if (!message.getSender().getId().equals(userId)) throw new UnauthorizedException("Only the sender can edit this message");
         if (message.getDeletedAt() != null) throw new ResourceNotFoundException("Message has been deleted");
+
+        boolean isPrivateBotChat = message.getConversation().getType() == ConversationType.PRIVATE &&
+                conversationMemberRepository.findActiveMembersWithUserOfConversation(message.getConversation().getId()).stream()
+                        .anyMatch(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot());
+        if (isPrivateBotChat && Boolean.TRUE.equals(request.isEncrypted())) {
+            throw new BotE2eeUnsupportedException("Private bot chats do not support end-to-end encryption. Send messages in plaintext.");
+        }
+
         if (message.isEncrypted()) {
             validateEncryptedPayload(request);
         } else if (e2eeEnforce) {

@@ -8,8 +8,10 @@ import org.dr.dto.bot.BotWebhookUpdatePayload;
 import org.dr.model.Bot;
 import org.dr.model.enums.ConversationType;
 import org.dr.repository.BotRepository;
+import org.dr.util.WebhookSecurityValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,9 @@ public class BotDispatchService {
     private final MessageService messageService;
     private final RestClient webhookRestClient;
     private final SystemSocBotService systemSocBotService;
+
+    @Value("${app.bots.allow-insecure-webhooks:false}")
+    private boolean allowInsecureWebhooks;
 
     @Autowired
     public BotDispatchService(
@@ -125,6 +130,15 @@ public class BotDispatchService {
     }
 
     private void deliverWebhook(Bot bot, BotIncomingMessageEvent event, String chatId) {
+        String webhookUrl = bot.getWebhookUrl();
+        try {
+            WebhookSecurityValidator.validateWebhookUrl(webhookUrl, allowInsecureWebhooks);
+        } catch (Exception e) {
+            log.warn("[BotDispatch] Webhook delivery skipped for bot {} due to restricted URL ({}) : {}",
+                    bot.getId(), webhookUrl, e.getMessage());
+            return;
+        }
+
         BotWebhookUpdatePayload payload = BotWebhookUpdatePayload.builder()
                 .updateId(event.messageId())
                 .message(BotWebhookUpdatePayload.WebhookMessage.builder()
@@ -144,7 +158,7 @@ public class BotDispatchService {
         try {
             RestClient.RequestBodySpec req = webhookRestClient
                     .post()
-                    .uri(bot.getWebhookUrl())
+                    .uri(webhookUrl)
                     .contentType(MediaType.APPLICATION_JSON);
 
             if (bot.getWebhookSecret() != null && !bot.getWebhookSecret().isBlank()) {
@@ -155,7 +169,7 @@ public class BotDispatchService {
             log.debug("[BotDispatch] Delivered webhook update {} to bot {}", event.messageId(), bot.getId());
         } catch (Exception e) {
             log.warn("[BotDispatch] Webhook delivery failed for bot {} ({}): {}",
-                    bot.getId(), bot.getWebhookUrl(), e.getMessage());
+                    bot.getId(), webhookUrl, e.getMessage());
         }
     }
 

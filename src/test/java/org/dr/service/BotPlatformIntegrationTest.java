@@ -49,7 +49,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "app.bots.allow-insecure-webhooks=true"
 })
 @Import(ConversationService.class)
 class BotPlatformIntegrationTest {
@@ -95,6 +96,7 @@ class BotPlatformIntegrationTest {
                 passwordEncoder,
                 socSecurityService
         );
+        org.springframework.test.util.ReflectionTestUtils.setField(botService, "allowInsecureWebhooks", true);
 
         StorageUrlService storageUrlService = new StorageUrlService();
         PresenceService presenceService = new PresenceService(messagingTemplate);
@@ -242,10 +244,12 @@ class BotPlatformIntegrationTest {
         assertThat(botRepository.findByBotTokenWithUser(originalToken)).isEmpty();
         assertThat(botRepository.findByBotTokenWithUser(rotated.botToken())).isPresent();
 
-        // Rejects insecure / localhost webhook URLs
+        // Rejects insecure / localhost webhook URLs when allowInsecureWebhooks is false
+        org.springframework.test.util.ReflectionTestUtils.setField(botService, "allowInsecureWebhooks", false);
         assertThatThrownBy(() -> botService.updateBotSettings(created.id(), owner,
                 new UpdateBotSettingsRequest(null, null, "http://localhost:8080/hook", null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(botService, "allowInsecureWebhooks", true);
 
         // Valid HTTPS settings update persists JSON commands and auto-reply rules
         BotResponse updated = botService.updateBotSettings(created.id(), owner,
@@ -312,6 +316,7 @@ class BotPlatformIntegrationTest {
 
         BotDispatchService dispatchService = new BotDispatchService(
                 botRepository, messageService, restClientBuilder.build());
+        org.springframework.test.util.ReflectionTestUtils.setField(dispatchService, "allowInsecureWebhooks", true);
 
         publishedBotEvents.clear();
         messagingTemplate.clear();
@@ -509,6 +514,45 @@ class BotPlatformIntegrationTest {
         messageService.sendMessage(group.id(), owner.getId(), new SendMessageRequest("/help", MessageType.TEXT));
         assertThat(publishedBotEvents).hasSize(1);
         assertThat(publishedBotEvents.get(0).text()).isEqualTo("/help");
+    }
+
+    @Test
+    @DisplayName("Webhook URL validation blocks HTTP, loopback, private IPs, CGNAT, link-local, and IPv6 unique-local addresses")
+    void webhookSsrfProtectionAndIpValidation() {
+        // 1. Rejects HTTP scheme
+        assertThatThrownBy(() -> org.dr.util.WebhookSecurityValidator.validateWebhookUrl("http://example.com/webhook", false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("https://");
+
+        // 2. Rejects loopback, private IPv4, CGNAT, link-local, and IPv6 unique-local
+        List<String> blockedUrls = List.of(
+                "https://127.0.0.1/hook",
+                "https://localhost/hook",
+                "https://10.0.0.1/hook",
+                "https://172.16.0.1/hook",
+                "https://192.168.1.1/hook",
+                "https://169.254.169.254/hook",
+                "https://100.64.1.1/hook"
+        );
+
+        for (String url : blockedUrls) {
+            assertThatThrownBy(() -> org.dr.util.WebhookSecurityValidator.validateWebhookUrl(url, false))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        // 3. Helper isRestrictedIp verifies exact IP ranges
+        try {
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("127.0.0.1"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("10.0.0.5"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("172.20.0.1"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("192.168.1.100"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("169.254.169.254"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("100.64.0.1"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("fc00::1"))).isTrue();
+            assertThat(org.dr.util.WebhookSecurityValidator.isRestrictedIp(java.net.InetAddress.getByName("fd12:3456:789a::1"))).isTrue();
+        } catch (java.net.UnknownHostException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──

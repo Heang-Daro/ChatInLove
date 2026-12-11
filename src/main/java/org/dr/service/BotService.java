@@ -282,24 +282,7 @@ public class BotService {
     }
 
     void validateWebhookUrl(String url) {
-        URI uri;
-        try {
-            uri = URI.create(url);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Invalid webhookUrl format");
-        }
-        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
-        boolean validScheme = "https".equals(scheme) || (allowInsecureWebhooks && "http".equals(scheme));
-        if (!validScheme) {
-            throw new IllegalArgumentException("webhookUrl must use https://");
-        }
-        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
-        if (host.isBlank()) {
-            throw new IllegalArgumentException("webhookUrl must include a valid host");
-        }
-        if (!allowInsecureWebhooks && (BLOCKED_WEBHOOK_HOSTS.contains(host) || host.endsWith(".local") || host.endsWith(".internal"))) {
-            throw new IllegalArgumentException("webhookUrl cannot target localhost or internal network addresses");
-        }
+        org.dr.util.WebhookSecurityValidator.validateWebhookUrl(url, allowInsecureWebhooks);
     }
 
     private String generateUniqueBotToken() {

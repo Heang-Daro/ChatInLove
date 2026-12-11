@@ -177,6 +177,20 @@ class E2eeEnforcementIntegrationTest {
                     .andExpect(jsonPath("$.error").value("E2EE_REQUIRED"));
         }
 
+        // Add bot to group; plaintext in group MUST STILL be rejected with E2EE_REQUIRED
+        memberRepository.save(ConversationMember.builder()
+                .conversation(groupConv)
+                .user(botUser)
+                .role(ConversationMemberRole.MEMBER)
+                .build());
+
+        mockMvc.perform(post("/api/conversations/" + groupConv.getId() + "/messages")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"plaintext-in-group-with-bot\",\"messageType\":\"TEXT\",\"isEncrypted\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("E2EE_REQUIRED"));
+
         mockMvc.perform(post("/api/conversations/" + humanConv.getId() + "/messages")
                         .header("Authorization", "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)

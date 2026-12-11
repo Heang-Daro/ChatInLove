@@ -209,6 +209,17 @@ public class ConversationService {
         }
 
         ConversationMember actor = requireActiveMember(conversationId, actorUserId);
+
+        if (request.userIds() != null) {
+            for (String targetUserId : request.userIds()) {
+                if (targetUserId == null || targetUserId.isBlank()) continue;
+                User targetUser = userRepository.findById(targetUserId.trim()).orElse(null);
+                if (targetUser != null && targetUser.isBot() && !isPrivilegedRole(actor.getRole())) {
+                    throw new UnauthorizedException("Only group owners or admins can add a bot to a group");
+                }
+            }
+        }
+
         if (!isPrivilegedRole(actor.getRole()) && !actor.isCanAddMembers()) {
             throw new UnauthorizedException("You do not have permission to add members");
         }

@@ -138,7 +138,7 @@ public class MessageService {
         List<ConversationMember> members =
                 conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
 
-        enforceE2eeIfRequired(sender, members, msgType, request);
+        enforceE2eeIfRequired(conversation, sender, members, msgType, request);
 
         // Skip URL-format rewriting / SSRF / /files/ path sanitizer whenever isEncrypted = true
         String storedContent = encrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content());
@@ -221,11 +221,18 @@ public class MessageService {
         // Trigger asynchronous Bot Platform dispatch (strictly skip when sender is a bot to prevent infinite loops)
         if (!sender.isBot() && !encrypted && msgType != MessageType.CALL && msgType != MessageType.SYSTEM) {
             String callbackData = extractCallbackData(request, metadata);
+            boolean isGroup = conversation.getType() == ConversationType.GROUP;
+            boolean isSlashCommand = storedContent != null && storedContent.trim().startsWith("/");
+            boolean hasCallbackData = callbackData != null && !callbackData.isBlank();
+
             for (var member : members) {
                 if (member.getLeftAt() == null
                         && member.getUser() != null
                         && member.getUser().isBot()
                         && !member.getUser().getId().equals(senderId)) {
+                    if (isGroup && !isSlashCommand && !hasCallbackData) {
+                        continue;
+                    }
                     eventPublisher.publishEvent(BotIncomingMessageEvent.builder()
                             .messageId(message.getId())
                             .conversationId(conversationId)
@@ -300,7 +307,7 @@ public class MessageService {
         } else if (e2eeEnforce) {
             List<ConversationMember> members =
                     conversationMemberRepository.findActiveMembersWithUserOfConversation(message.getConversation().getId());
-            enforceE2eeIfRequired(message.getSender(), members, message.getType(), request);
+            enforceE2eeIfRequired(message.getConversation(), message.getSender(), members, message.getType(), request);
         }
         boolean keepEncrypted = message.isEncrypted() || Boolean.TRUE.equals(request.isEncrypted());
         message.setContent(keepEncrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content()));
@@ -516,9 +523,10 @@ public class MessageService {
     /**
      * Enforces server-side E2EE policy when {@code app.e2ee.enforce=true}.
      * Exempt types: CALL, GROUP_CALL_INVITE, SYSTEM, LIVE_LOCATION, FILE, and VOICE (audio notes are
-     * not E2EE yet). Bot senders and conversations containing an active bot member are also exempt.
+     * not E2EE yet). Bot exemption applies ONLY to PRIVATE conversations with a bot.
      */
-    private void enforceE2eeIfRequired(User sender,
+    private void enforceE2eeIfRequired(Conversation conversation,
+                                       User sender,
                                        List<ConversationMember> activeMembers,
                                        MessageType msgType,
                                        SendMessageRequest request) {
@@ -528,10 +536,12 @@ public class MessageService {
         if (sender != null && sender.isBot()) {
             return;
         }
-        boolean hasBotMember = activeMembers != null && activeMembers.stream()
-                .anyMatch(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot());
-        if (hasBotMember) {
-            return;
+        if (conversation != null && conversation.getType() == ConversationType.PRIVATE) {
+            boolean hasBotMember = activeMembers != null && activeMembers.stream()
+                    .anyMatch(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot());
+            if (hasBotMember) {
+                return;
+            }
         }
         // Only TEXT, IMAGE, and VIDEO are E2EE-enforced; CALL, GROUP_CALL_INVITE, SYSTEM,
         // LIVE_LOCATION, FILE, and VOICE (audio) remain exempt for now.

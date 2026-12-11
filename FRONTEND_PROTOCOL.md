@@ -24,6 +24,11 @@ This document defines the exact protocol and message formats that the frontend s
    - Stored securely (httpOnly cookie or secure localStorage)
    - Only used to get new access tokens
 
+### E2EE Enforcement & Bot Platform Contract
+- In PRIVATE conversations with a bot, messages are exempt from E2EE enforcement so the bot platform can process commands and auto-replies.
+- In GROUP conversations, E2EE enforcement is strictly preserved (`app.e2ee.enforce=true`). Group bots receive only unencrypted slash commands (`/command`) and callbackData. Under enforced E2EE, group bots cannot read encrypted commands, and clients must inform users that group bots cannot process encrypted messages.
+- Only group OWNER or ADMIN users may add a bot to a group conversation.
+
 ### Token Usage Pattern
 
 ```

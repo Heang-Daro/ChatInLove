@@ -468,6 +468,49 @@ class BotPlatformIntegrationTest {
         assertThat(res2.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     }
 
+    @Test
+    @DisplayName("Only group OWNER/ADMIN can add bot; group bot receives only slash commands and callbackData")
+    void groupBotPermissionsAndSlashCommandFiltering() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Group Helper", "group_helper_bot", null));
+
+        // 1. Create group with owner (owner) and member (otherUser)
+        org.dr.dto.response.ConversationResponse group = conversationService.createGroupConversation(
+                owner.getId(),
+                new org.dr.dto.request.CreateGroupConversationRequest("Test Group", "Desc", List.of(otherUser.getId()))
+        );
+
+        // Give non-owner/non-admin (otherUser) canAddMembers permission
+        conversationService.updateMemberPermissions(
+                group.id(), owner.getId(), otherUser.getId(),
+                new org.dr.dto.request.UpdateMemberPermissionsRequest(null, null, true, null, null, null, null));
+
+        // 2. Member with canAddMembers=true attempts to add bot to group -> UnauthorizedException because only OWNER/ADMIN can add bots
+        assertThatThrownBy(() -> conversationService.addMembers(
+                group.id(),
+                otherUser.getId(),
+                new org.dr.dto.request.AddMembersRequest(List.of(created.botUserId()), null, null)))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("Only group owners or admins");
+
+        // 3. Group owner adds bot to group -> succeeds
+        conversationService.addMembers(
+                group.id(),
+                owner.getId(),
+                new org.dr.dto.request.AddMembersRequest(List.of(created.botUserId()), null, null));
+
+        publishedBotEvents.clear();
+
+        // 4. Ordinary message in group does NOT trigger event to bot
+        messageService.sendMessage(group.id(), owner.getId(), new SendMessageRequest("ordinary chat message", MessageType.TEXT));
+        assertThat(publishedBotEvents).isEmpty();
+
+        // 5. Slash command in group DOES trigger event to bot
+        messageService.sendMessage(group.id(), owner.getId(), new SendMessageRequest("/help", MessageType.TEXT));
+        assertThat(publishedBotEvents).hasSize(1);
+        assertThat(publishedBotEvents.get(0).text()).isEqualTo("/help");
+    }
+
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──
 
     private static class RecordingMessagingTemplate extends SimpMessagingTemplate {

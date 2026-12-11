@@ -88,4 +88,6 @@ public interface MessageRepository extends JpaRepository<Message, String> {
     @Modifying
     @Query("DELETE FROM Message m WHERE m.sender.id = :senderId")
     void deleteBySenderId(@Param("senderId") String senderId);
+
+    boolean existsByConversationIdAndSenderId(String conversationId, String senderId);
 }

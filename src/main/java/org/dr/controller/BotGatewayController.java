@@ -35,7 +35,7 @@ public class BotGatewayController {
             @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
             @Valid @RequestBody BotSendMessageRequest request) {
         Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
-        MessageResponse response = messageService.sendBotMessage(
+        MessageResponse response = messageService.sendBotMessageFromGateway(
                 bot.getBotUser().getId(),
                 request.chatId(),
                 request.text(),

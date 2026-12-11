@@ -378,7 +378,14 @@ class BotPlatformIntegrationTest {
         assertThat(meRes.getBody().isBot()).isTrue();
         assertThat(meRes.getBody().commands()).hasSize(1);
 
-        // 5. POST /api/bot-api/sendMessage persists inline buttons metadata & broadcasts over STOMP
+        // 5. User messages bot first so bot can reply
+        messageService.sendPrivateMessage(
+                otherUser.getId(),
+                new CreatePrivateConversationRequest(created.botUserId()),
+                new SendMessageRequest("Hi shop bot", MessageType.TEXT)
+        );
+
+        // 6. POST /api/bot-api/sendMessage persists inline buttons metadata & broadcasts over STOMP
         messagingTemplate.clear();
         List<List<InlineKeyboardButtonDto>> buttons = List.of(
                 List.of(new InlineKeyboardButtonDto("Option 1", "opt_1"))
@@ -428,6 +435,37 @@ class BotPlatformIntegrationTest {
         entityManager.flush();
         assertThat(botRepository.findById(created.id())).isEmpty();
         assertThat(userRepository.findById(created.botUserId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Gateway rejects unsolicited messages to users who have not messaged the bot or groups bot is not in")
+    void rejectsUnsolicitedBotMessages() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Guard Bot", "guard_bot", null));
+
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/bot-api/sendMessage");
+
+        // 1. Unsolicited message to user via User ID rejected
+        assertThatThrownBy(() -> botGatewayController.sendMessage(req, created.botToken(),
+                new BotSendMessageRequest(otherUser.getId(), "Unsolicited hello", null)))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("unsolicited");
+
+        // 2. User messages bot first
+        messageService.sendPrivateMessage(otherUser.getId(),
+                new CreatePrivateConversationRequest(created.botUserId()),
+                new SendMessageRequest("Hello bot", MessageType.TEXT));
+
+        // 3. Now gateway sendMessage succeeds via User ID
+        ResponseEntity<MessageResponse> res1 = botGatewayController.sendMessage(req, created.botToken(),
+                new BotSendMessageRequest(otherUser.getId(), "Reply to hello", null));
+        assertThat(res1.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        // 4. Now gateway sendMessage succeeds via Conversation ID
+        String convId = res1.getBody().conversationId();
+        ResponseEntity<MessageResponse> res2 = botGatewayController.sendMessage(req, created.botToken(),
+                new BotSendMessageRequest(convId, "Second reply", null));
+        assertThat(res2.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     }
 
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──

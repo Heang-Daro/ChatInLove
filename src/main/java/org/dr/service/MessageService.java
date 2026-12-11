@@ -352,6 +352,62 @@ public class MessageService {
     }
 
     /**
+     * Sends a bot message via the external Gateway API after enforcing the unsolicited message rule:
+     * A bot may only message a user who has previously sent that bot a message, or a group the bot is an active member of.
+     */
+    @Transactional
+    public MessageResponse sendBotMessageFromGateway(String botUserId,
+                                                     String chatId,
+                                                     String text,
+                                                     List<List<InlineKeyboardButtonDto>> buttons) {
+        if (chatId == null || chatId.isBlank()) {
+            throw new IllegalArgumentException("chatId is required");
+        }
+        String trimmedChatId = chatId.trim();
+
+        if (userRepository.existsById(trimmedChatId)) {
+            // Form 1: chatId is a User ID
+            String targetUserId = trimmedChatId;
+            if (botUserId.equals(targetUserId)) {
+                throw new IllegalArgumentException("Bot cannot message itself");
+            }
+            String minId = botUserId.compareTo(targetUserId) < 0 ? botUserId : targetUserId;
+            String maxId = botUserId.compareTo(targetUserId) < 0 ? targetUserId : botUserId;
+            String privateKey = minId + "_" + maxId;
+
+            java.util.Optional<Conversation> convOpt = conversationRepository.findByPrivateKey(privateKey);
+            if (convOpt.isEmpty() || !messageRepository.existsByConversationIdAndSenderId(convOpt.get().getId(), targetUserId)) {
+                throw new UnauthorizedException("Bots cannot send unsolicited messages. The user must message the bot first.");
+            }
+        } else if (conversationRepository.existsById(trimmedChatId)) {
+            // Form 2: chatId is a Conversation ID
+            Conversation conversation = conversationRepository.findById(trimmedChatId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+            boolean isMember = conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(trimmedChatId, botUserId);
+            if (!isMember) {
+                throw new UnauthorizedException("Bot is not an active member of this conversation");
+            }
+
+            if (conversation.getType() == ConversationType.PRIVATE) {
+                List<ConversationMember> activeMembers = conversationMemberRepository.findActiveMembersWithUserOfConversation(trimmedChatId);
+                String otherUserId = activeMembers.stream()
+                        .map(m -> m.getUser().getId())
+                        .filter(id -> !id.equals(botUserId))
+                        .findFirst()
+                        .orElse(null);
+
+                if (otherUserId == null || !messageRepository.existsByConversationIdAndSenderId(trimmedChatId, otherUserId)) {
+                    throw new UnauthorizedException("Bots cannot send unsolicited messages. The user must message the bot first.");
+                }
+            }
+        } else {
+            throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
+        }
+
+        return sendBotMessage(botUserId, trimmedChatId, text, buttons);
+    }
+
+    /**
      * Sends a message from a Bot user to either a target user ID (creating/reusing an
      * auto-accepted private conversation) or an existing conversation ID that the bot belongs to.
      */

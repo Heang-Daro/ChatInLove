@@ -119,9 +119,30 @@ class SystemSocBotIntegrationTest {
                 .build());
         entityManager.flush();
 
-        BotResponse created = botService.createBot(adminUser,
-                new CreateBotRequest("System Bot", "system_bot", "Admin SOC Bot"));
-        systemBot = botRepository.findByIdWithUser(created.id()).orElseThrow();
+        User botUser = entityManager.persist(User.builder()
+                .username("system_bot")
+                .email("system_bot@bot.chatinlove.local")
+                .passwordHash("hash")
+                .role(UserRole.USER)
+                .authProvider("BOT")
+                .isBot(true)
+                .ownerId(adminUser.getId())
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        systemBot = entityManager.persist(Bot.builder()
+                .botUser(botUser)
+                .name("System Bot")
+                .description("Admin SOC Bot")
+                .botToken("cil_bot_systemtoken123")
+                .commands(new ArrayList<>())
+                .autoReplyRules(new ArrayList<>())
+                .isActive(true)
+                .isSystem(true)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
         entityManager.flush();
     }
 

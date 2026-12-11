@@ -27,5 +27,8 @@ public interface BotRepository extends JpaRepository<Bot, String> {
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE LOWER(b.botUser.username) = LOWER(:username)")
     Optional<Bot> findByBotUsernameIgnoreCase(@Param("username") String username);
 
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.isSystem = true")
+    Optional<Bot> findByIsSystemTrueWithUser();
+
     boolean existsByBotToken(String botToken);
 }

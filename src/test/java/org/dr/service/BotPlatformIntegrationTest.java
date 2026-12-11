@@ -83,13 +83,17 @@ class BotPlatformIntegrationTest {
         };
 
         PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+        SocSecurityService socSecurityService = new SocSecurityService(
+                null, null, userRepository, null, event -> {}
+        );
         botService = new BotService(
                 botRepository,
                 userRepository,
                 conversationRepository,
                 conversationMemberRepository,
                 messageRepository,
-                passwordEncoder
+                passwordEncoder,
+                socSecurityService
         );
 
         StorageUrlService storageUrlService = new StorageUrlService();
@@ -161,6 +165,63 @@ class BotPlatformIntegrationTest {
 
         assertThat(botService.getMyBots(owner)).hasSize(1);
         assertThat(botService.getMyBots(otherUser)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Reserves system_bot username and protects system bot management to admin owner only")
+    void systemBotProtectionAndReservation() {
+        // 1. Reserving system_bot username on create
+        assertThatThrownBy(() -> botService.createBot(owner,
+                new CreateBotRequest("System Bot", "system_bot", null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("reserved");
+
+        // 2. Persist a system bot marked as isSystem = true
+        User botUser = entityManager.persist(User.builder()
+                .username("my_system_bot")
+                .email("my_system_bot@bot.chatinlove.local")
+                .passwordHash("encoded")
+                .role(UserRole.USER)
+                .authProvider("BOT")
+                .isBot(true)
+                .ownerId(owner.getId())
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        Bot sysBot = entityManager.persist(Bot.builder()
+                .botUser(botUser)
+                .name("System Bot")
+                .description("SOC System Bot")
+                .botToken("cil_bot_systemtoken123")
+                .commands(new ArrayList<>())
+                .autoReplyRules(new ArrayList<>())
+                .isActive(true)
+                .isSystem(true)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+        entityManager.flush();
+
+        // 3. Non-admin owner attempts to regenerate token or edit system bot -> UnauthorizedException
+        assertThat(owner.getRole()).isEqualTo(UserRole.USER);
+        assertThatThrownBy(() -> botService.regenerateToken(sysBot.getId(), owner))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("admin owner");
+
+        assertThatThrownBy(() -> botService.deleteBot(sysBot.getId(), owner))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("admin owner");
+
+        // 4. Admin owner can manage system bot
+        User adminOwner = persistHumanUser("adminuser", "admin@chatinlove.test");
+        adminOwner.setRole(UserRole.ADMIN);
+        entityManager.persist(adminOwner);
+        botUser.setOwnerId(adminOwner.getId());
+        entityManager.flush();
+
+        BotTokenResponse tokenRes = botService.regenerateToken(sysBot.getId(), adminOwner);
+        assertThat(tokenRes.botToken()).isNotBlank();
     }
 
     @Test

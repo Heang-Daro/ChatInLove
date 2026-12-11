@@ -62,13 +62,7 @@ public class SystemSocBotService {
     private final Map<String, Instant> alertCooldowns = new ConcurrentHashMap<>();
 
     public boolean isSystemSocBot(Bot bot) {
-        if (bot == null || bot.getBotUser() == null || bot.getBotUser().getUsername() == null) {
-            return false;
-        }
-        String target = (systemSocBotUsername == null || systemSocBotUsername.isBlank())
-                ? "system_bot"
-                : systemSocBotUsername.trim();
-        return target.equalsIgnoreCase(bot.getBotUser().getUsername());
+        return bot != null && bot.isSystem();
     }
 
     // ── Real-time Push Alerts on HIGH / CRITICAL SOC Events ────────────────────
@@ -97,10 +91,7 @@ public class SystemSocBotService {
             alertCooldowns.entrySet().removeIf(e -> e.getValue().plus(ALERT_COOLDOWN).isBefore(now));
         }
 
-        String targetUsername = (systemSocBotUsername == null || systemSocBotUsername.isBlank())
-                ? "system_bot"
-                : systemSocBotUsername.trim();
-        Optional<Bot> botOpt = botRepository.findByBotUsernameIgnoreCase(targetUsername);
+        Optional<Bot> botOpt = botRepository.findByIsSystemTrueWithUser();
         if (botOpt.isEmpty() || !botOpt.get().isActive()) {
             return;
         }

@@ -13,6 +13,7 @@ import org.dr.model.User;
 import org.dr.model.enums.ConversationType;
 import org.dr.model.enums.UserRole;
 import org.dr.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -27,7 +28,6 @@ import java.util.regex.Pattern;
  * Manages the lifecycle of user-created automated bots (CRUD, token issuance/rotation, settings).
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class BotService {
 
@@ -44,9 +44,39 @@ public class BotService {
     private final ConversationMemberRepository conversationMemberRepository;
     private final MessageRepository messageRepository;
     private final PasswordEncoder passwordEncoder;
+    private final SocSecurityService socSecurityService;
 
     @Value("${app.bots.allow-insecure-webhooks:false}")
     private boolean allowInsecureWebhooks;
+
+    @Value("${app.bots.system-soc-bot-username:system_bot}")
+    private String systemSocBotUsername = "system_bot";
+
+    @Autowired
+    public BotService(BotRepository botRepository,
+                      UserRepository userRepository,
+                      ConversationRepository conversationRepository,
+                      ConversationMemberRepository conversationMemberRepository,
+                      MessageRepository messageRepository,
+                      PasswordEncoder passwordEncoder,
+                      SocSecurityService socSecurityService) {
+        this.botRepository = botRepository;
+        this.userRepository = userRepository;
+        this.conversationRepository = conversationRepository;
+        this.conversationMemberRepository = conversationMemberRepository;
+        this.messageRepository = messageRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.socSecurityService = socSecurityService;
+    }
+
+    public BotService(BotRepository botRepository,
+                      UserRepository userRepository,
+                      ConversationRepository conversationRepository,
+                      ConversationMemberRepository conversationMemberRepository,
+                      MessageRepository messageRepository,
+                      PasswordEncoder passwordEncoder) {
+        this(botRepository, userRepository, conversationRepository, conversationMemberRepository, messageRepository, passwordEncoder, null);
+    }
 
     @Transactional
     public BotResponse createBot(User owner, CreateBotRequest request) {
@@ -220,6 +250,11 @@ public class BotService {
         if (bot.getBotUser() == null || !owner.getId().equals(bot.getBotUser().getOwnerId())) {
             throw new UnauthorizedException("Only the bot owner can manage this bot");
         }
+        if (bot.isSystem()) {
+            if (socSecurityService != null && !socSecurityService.isAdminUser(owner)) {
+                throw new UnauthorizedException("Only an admin owner can manage the system bot");
+            }
+        }
         return bot;
     }
 
@@ -228,6 +263,11 @@ public class BotService {
             throw new IllegalArgumentException("Bot username is required");
         }
         String normalized = rawUsername.trim().toLowerCase(Locale.ROOT);
+        String reservedSoc = (systemSocBotUsername == null || systemSocBotUsername.isBlank())
+                ? "system_bot" : systemSocBotUsername.trim().toLowerCase(Locale.ROOT);
+        if (normalized.equals("system_bot") || normalized.equals(reservedSoc)) {
+            throw new IllegalArgumentException("Username '" + normalized + "' is reserved for system bots");
+        }
         if (!normalized.endsWith("_bot")) {
             throw new IllegalArgumentException("Bot username must end with '_bot' (e.g. love_helper_bot)");
         }

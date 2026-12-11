@@ -92,8 +92,8 @@ class AdminDatabaseIntegrationTest {
         List<Map<String, Object>> migrations = (List<Map<String, Object>>) overview.get("migrations");
         List<Map<String, Object>> tables = (List<Map<String, Object>>) overview.get("tables");
 
-        assertThat((int) summary.get("migrationCount")).isGreaterThanOrEqualTo(19);
-        assertThat(summary.get("latestMigrationVersion")).isEqualTo("V19");
+        assertThat((int) summary.get("migrationCount")).isGreaterThanOrEqualTo(20);
+        assertThat(summary.get("latestMigrationVersion")).isEqualTo("V20");
 
         // Verify V17 maps to bots, users, messages
         Map<String, Object> v17 = migrations.stream()

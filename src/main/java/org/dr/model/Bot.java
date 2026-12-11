@@ -58,6 +58,10 @@ public class Bot {
     @Builder.Default
     private boolean isActive = true;
 
+    @Column(name = "is_system", nullable = false)
+    @Builder.Default
+    private boolean isSystem = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

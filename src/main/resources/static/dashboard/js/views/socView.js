@@ -8,8 +8,31 @@ export function createSocView() {
   let selectedSeverity = "ALL";
   let lastData = null;
 
+  const SEV_LABELS = {
+    ALL: "ទាំងអស់",
+    CRITICAL: "គ្រោះថ្នាក់ខ្លាំង",
+    HIGH: "ខ្ពស់",
+    MEDIUM: "មធ្យម",
+    LOW: "ទាប"
+  };
+
+  function renderSeverityChips(events) {
+    const counts = { ALL: events.length, CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+    for (const e of events) {
+      if (counts[e.severity] !== undefined) counts[e.severity]++;
+    }
+    document.querySelectorAll("#severityChips .chip").forEach((chip) => {
+      const sev = chip.dataset.sev;
+      const baseLabel = SEV_LABELS[sev] || sev;
+      const count = counts[sev] ?? 0;
+      chip.innerHTML = `${escapeHtml(baseLabel)}<span class="chip-count">${count}</span>`;
+    });
+  }
+
   function renderEvents() {
-    const events = lastData?.soc?.recentEvents || [];
+    const soc = lastData?.soc || {};
+    const events = soc.recentEvents || [];
+    const blockedIpSet = new Set((soc.blockedIps || []).map((b) => b.ipAddress));
     const q = (document.getElementById("socSearchInput")?.value || "").trim().toLowerCase();
 
     const filtered = events.filter((e) => {
@@ -22,22 +45,34 @@ export function createSocView() {
     });
 
     const countPill = document.getElementById("socEventCountPill");
-    if (countPill) countPill.textContent = `${filtered.length} ព្រឹត្តិការណ៍`;
+    if (countPill) {
+      const isFiltered = selectedSeverity !== "ALL" || Boolean(q);
+      countPill.textContent = isFiltered
+        ? `${filtered.length} / ${events.length} ព្រឹត្តិការណ៍`
+        : `${events.length} ព្រឹត្តិការណ៍`;
+    }
 
     renderTable(
       "socEventsTable",
       ["ពេលវេលា", "កម្រិត", "ព្រឹត្តិការណ៍", "IP", "អ៊ីមែល", "ព័ត៌មានលម្អិត", "សកម្មភាព"],
-      filtered.map((e) => [
-        formatTime(e.createdAt),
-        severityPill(e.severity),
-        `<code>${escapeHtml(e.eventType)}</code>`,
-        e.ipAddress ? `<code>${escapeHtml(e.ipAddress)}</code>` : "—",
-        escapeHtml(e.email || "—"),
-        `<div class="details-cell" title="${escapeHtml(e.details)}">${escapeHtml(e.details || e.path || "—")}</div>`,
-        e.ipAddress
-          ? `<button class="btn btn-sm btn-danger" data-action="ban-ip" data-ip="${escapeHtml(e.ipAddress)}">បិទ IP</button>`
-          : "—"
-      ]),
+      filtered.map((e) => {
+        const ip = e.ipAddress;
+        const isBlocked = ip && blockedIpSet.has(ip);
+        const actionHtml = !ip
+          ? "—"
+          : isBlocked
+            ? `<button class="btn btn-sm" data-action="unban-ip" data-ip="${escapeHtml(ip)}">ដកបម្រាម</button>`
+            : `<button class="btn btn-sm btn-danger" data-action="ban-ip" data-ip="${escapeHtml(ip)}">បិទ IP</button>`;
+        return [
+          formatTime(e.createdAt),
+          severityPill(e.severity),
+          `<code>${escapeHtml(e.eventType)}</code>`,
+          ip ? `<code>${escapeHtml(ip)}</code>` : "—",
+          escapeHtml(e.email || "—"),
+          `<div class="details-cell" title="${escapeHtml(e.details || e.path || "")}">${escapeHtml(e.details || e.path || "—")}</div>`,
+          actionHtml
+        ];
+      }),
       "មិនរកឃើញព្រឹត្តិការណ៍សន្តិសុខដែលត្រូវគ្នានោះទេ"
     );
   }
@@ -51,6 +86,7 @@ export function createSocView() {
         chip.addEventListener("click", () => {
           selectedSeverity = chip.dataset.sev;
           document.querySelectorAll("#severityChips .chip").forEach((c) => c.classList.toggle("active", c === chip));
+          renderSeverityChips(lastData?.soc?.recentEvents || []);
           renderEvents();
         });
       });
@@ -104,6 +140,7 @@ export function createSocView() {
         "គ្មាន IP សង្ស័យក្នុងរយៈពេល ២៤ ម៉ោងចុងក្រោយទេ"
       );
 
+      renderSeverityChips(soc.recentEvents || []);
       renderEvents();
     }
   };

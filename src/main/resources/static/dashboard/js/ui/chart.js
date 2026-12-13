@@ -38,10 +38,17 @@ export function renderTrendChart(containerId, trends, { title = "ស្ថិត
     return { x, y, label: t.date, val: t.messages || 0 };
   });
 
+  const pointsSoc = trends.map((t, idx) => {
+    const x = padding.left + (idx / (trends.length - 1 || 1)) * chartW;
+    const y = padding.top + chartH - ((t.socEvents || 0) / maxY) * chartH;
+    return { x, y, label: t.date, val: t.socEvents || 0 };
+  });
+
   const pathUsersStr = pointsUsers.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
   const areaUsersStr = `${pathUsersStr} L ${pointsUsers[pointsUsers.length - 1].x} ${padding.top + chartH} L ${padding.left} ${padding.top + chartH} Z`;
 
   const pathMsgsStr = pointsMsgs.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+  const pathSocStr = pointsSoc.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
 
   // Y-axis grid lines (4 lines)
   const gridLines = [0, 0.33, 0.66, 1].map((pct) => {
@@ -71,6 +78,12 @@ export function renderTrendChart(containerId, trends, { title = "ស្ថិត
     </circle>
   `).join("");
 
+  const dotsSoc = pointsSoc.map((p) => `
+    <circle cx="${p.x}" cy="${p.y}" r="3" fill="var(--danger)" stroke="var(--surface)" stroke-width="1.8">
+      <title>${escapeHtml(p.label)}: ${p.val} ព្រឹត្តិការណ៍ SOC</title>
+    </circle>
+  `).join("");
+
   container.innerHTML = `
     <div class="chart-box">
       <div class="chart-header">
@@ -78,6 +91,7 @@ export function renderTrendChart(containerId, trends, { title = "ស្ថិត
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-dot" style="background:var(--primary)"></span>អ្នកប្រើប្រាស់ (Users)</span>
           <span class="legend-item"><span class="legend-dot" style="background:var(--success)"></span>សារប្រព័ន្ធ (Messages)</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--danger)"></span>ព្រឹត្តិការណ៍ SOC</span>
         </div>
       </div>
       <div class="chart-svg-wrap">
@@ -99,9 +113,10 @@ export function renderTrendChart(containerId, trends, { title = "ស្ថិត
           <!-- Paths -->
           <path d="${pathUsersStr}" fill="none" stroke="var(--primary)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
           <path d="${pathMsgsStr}" fill="none" stroke="var(--success)" stroke-width="2" stroke-dasharray="4,2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="${pathSocStr}" fill="none" stroke="var(--danger)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.88" />
 
           <!-- Dots -->
-          <g class="dots">${dotsUsers}${dotsMsgs}</g>
+          <g class="dots">${dotsUsers}${dotsMsgs}${dotsSoc}</g>
         </svg>
       </div>
     </div>

@@ -6,18 +6,36 @@ import { renderTrendChart } from "../ui/chart.js";
  * Overview tab view with Khmer labels and graphical trend charts (SRP / LSP).
  */
 export function createOverviewView({ dashboardService }) {
+  let chartsLoaded = false;
+  let isLoadingCharts = false;
+
   async function loadCharts() {
+    if (isLoadingCharts || !dashboardService) return;
+    isLoadingCharts = true;
+    const chartEl = document.getElementById("overviewChartContainer");
     try {
-      if (!dashboardService) return;
       const chartData = await dashboardService.fetchCharts();
       if (chartData && chartData.dailyTrends) {
+        chartsLoaded = true;
         renderTrendChart("overviewChartContainer", chartData.dailyTrends, {
           title: "ស្ថិតិ និងនិន្នាការប្រព័ន្ធ (៧ ថ្ងៃចុងក្រោយ)",
           height: 230
         });
+      } else if (chartEl && !chartsLoaded) {
+        chartEl.innerHTML = `<div class="empty-state">គ្មានទិន្នន័យស្ថិតិ</div>`;
       }
     } catch (err) {
       console.debug("[Overview] Chart load error:", err);
+      if (chartEl && !chartsLoaded) {
+        chartEl.innerHTML =
+          `<div class="empty-state-stack">` +
+            `<span>មិនអាចផ្ទុកក្រាហ្វិកស្ថិតិបានទេ</span>` +
+            `<button type="button" class="btn btn-sm" id="overviewChartRetryBtn">ព្យាយាមម្តងទៀត</button>` +
+          `</div>`;
+        document.getElementById("overviewChartRetryBtn")?.addEventListener("click", loadCharts);
+      }
+    } finally {
+      isLoadingCharts = false;
     }
   }
 
@@ -25,13 +43,27 @@ export function createOverviewView({ dashboardService }) {
     id: "overview",
     title: "ទិដ្ឋភាពទូទៅ",
 
-    mount() {},
+    mount() {
+      document.querySelectorAll("#tab-overview .kpi-card[data-nav]").forEach((card) => {
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("role", "button");
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            card.click();
+          }
+        });
+      });
+    },
 
     onActivate() {
       loadCharts();
     },
 
     render(data) {
+      if (!chartsLoaded && !isLoadingCharts) {
+        loadCharts();
+      }
       const stats = data.stats || {};
       const soc = data.soc || {};
       const totalCalls = (stats.activePrivateCalls ?? 0) + (stats.activeGroupCalls ?? 0);

@@ -7,32 +7,56 @@
   --primary: #C2416B;
   --primary-hover: #A33055;
   --primary-soft: rgba(194, 65, 107, 0.12);
+  --primary-border: rgba(194, 65, 107, 0.28);
   --primary-glow: rgba(194, 65, 107, 0.25);
 
   --sidebar-bg: #2B1B3D;
-  --sidebar-text: #E6DFEE;
-  --sidebar-muted: #A396B4;
-  --sidebar-hover: rgba(255, 255, 255, 0.08);
-  --sidebar-active: rgba(194, 65, 107, 0.25);
+  --sidebar-surface: rgba(255, 255, 255, 0.06);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-text: #F2EDF7;
+  --sidebar-muted: #B4A7C6;
+  --sidebar-hover: rgba(255, 255, 255, 0.09);
+  --sidebar-active: rgba(194, 65, 107, 0.26);
 
   --bg: #F7F7FB;
+  --bg-canvas: #F7F7FB;
   --surface: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #FFFFFF;
   --surface-subtle: #FAF9FC;
-  --surface-hover: #F1EFF7;
+  --bg-subtle: #FAF9FC;
+  --surface-2: #F1EFF7;
+  --surface-hover: #ECE9F4;
+  --header-bg: rgba(247, 247, 251, 0.88);
+  --mobile-nav-bg: rgba(255, 255, 255, 0.94);
   --border: #E4E2EC;
+  --border-subtle: #E4E2EC;
   --border-strong: #D1CDDD;
+  --border-hover: #C4BED4;
   --text: #1F1A29;
+  --text-primary: #1F1A29;
   --text-soft: #4A4458;
+  --text-secondary: #68607A;
   --muted: #79718A;
 
   --success: #1F8A5B;
+  --ok: #1F8A5B;
   --success-soft: rgba(31, 138, 91, 0.12);
+  --ok-soft: rgba(31, 138, 91, 0.12);
+  --ok-border: rgba(31, 138, 91, 0.26);
   --warning: #D97706;
+  --warn: #D97706;
   --warning-soft: rgba(217, 119, 6, 0.12);
+  --warn-soft: rgba(217, 119, 6, 0.12);
+  --warn-border: rgba(217, 119, 6, 0.28);
   --danger: #C93434;
   --danger-soft: rgba(201, 52, 52, 0.12);
+  --danger-border: rgba(201, 52, 52, 0.28);
   --accent: #6B46C1;
+  --accent-2: #805AD5;
   --accent-soft: rgba(107, 70, 193, 0.12);
+  --accent-border: rgba(107, 70, 193, 0.28);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 
   /* Typography */
   --font-family: "Kantumruy Pro", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -50,11 +74,13 @@
   --radius-sm: 6px;
   --radius-ctrl: 8px;
   --radius-panel: 12px;
+  --radius: 12px;
   --radius-pill: 9999px;
 
   /* Shadows */
   --shadow-sm: 0 1px 3px rgba(31, 26, 41, 0.06), 0 1px 2px rgba(31, 26, 41, 0.04);
   --shadow-md: 0 4px 12px rgba(31, 26, 41, 0.08), 0 2px 4px rgba(31, 26, 41, 0.04);
+  --shadow: 0 4px 12px rgba(31, 26, 41, 0.08), 0 2px 4px rgba(31, 26, 41, 0.04);
   --shadow-lg: 0 12px 28px rgba(31, 26, 41, 0.12), 0 4px 8px rgba(31, 26, 41, 0.06);
 
   --sidebar-w: 260px;
@@ -63,18 +89,59 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --sidebar-bg: #1B1227;
+  --primary: #E05A86;
+  --primary-hover: #C2416B;
+  --primary-soft: rgba(224, 90, 134, 0.16);
+  --primary-border: rgba(224, 90, 134, 0.34);
+  --primary-glow: rgba(224, 90, 134, 0.28);
+
+  --sidebar-bg: #181024;
+  --sidebar-surface: rgba(255, 255, 255, 0.05);
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #F3EFFB;
+  --sidebar-muted: #A99BBE;
+  --sidebar-hover: rgba(255, 255, 255, 0.07);
+  --sidebar-active: rgba(224, 90, 134, 0.22);
+
   --bg: #0F0A18;
+  --bg-canvas: #0F0A18;
   --surface: #181124;
+  --bg-surface: #181124;
+  --bg-surface-elevated: #221933;
   --surface-subtle: #201730;
+  --bg-subtle: #201730;
+  --surface-2: #241A36;
   --surface-hover: #2B1E40;
+  --header-bg: rgba(15, 10, 24, 0.84);
+  --mobile-nav-bg: rgba(24, 17, 36, 0.92);
   --border: #332747;
+  --border-subtle: #332747;
   --border-strong: #493963;
+  --border-hover: #5D4A7E;
   --text: #F3EFFB;
+  --text-primary: #F3EFFB;
   --text-soft: #D0C6E2;
+  --text-secondary: #A99BBE;
   --muted: #9A8CAD;
+  --success: #34D399;
+  --ok: #34D399;
+  --ok-soft: rgba(52, 211, 153, 0.14);
+  --ok-border: rgba(52, 211, 153, 0.3);
+  --warning: #FBBF24;
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --warn-border: rgba(251, 191, 36, 0.3);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.32);
+  --accent: #9F7AEA;
+  --accent-2: #805AD5;
+  --accent-soft: rgba(159, 122, 234, 0.16);
+  --accent-border: rgba(159, 122, 234, 0.34);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
 }

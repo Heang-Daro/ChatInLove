@@ -42,6 +42,17 @@ export function createDirectoryView({ dashboardService, toast }) {
 
       usersPagination.render(data);
     } catch (err) {
+      const el = document.getElementById("usersTable");
+      if (el) {
+        el.innerHTML =
+          `<div class="empty-state-stack">` +
+            `<span>បរាជ័យក្នុងការផ្ទុកទិន្នន័យអ្នកប្រើប្រាស់</span>` +
+            `<button type="button" class="btn btn-sm" id="retryUsersBtn">ព្យាយាមម្តងទៀត</button>` +
+          `</div>`;
+        document.getElementById("retryUsersBtn")?.addEventListener("click", () => {
+          loadUsers({ page, size, requestId: usersPagination?.nextRequestId() });
+        });
+      }
       if (err.status !== 401 && err.status !== 403) {
         toast?.show("បរាជ័យក្នុងការផ្ទុកទិន្នន័យអ្នកប្រើប្រាស់", "danger");
       }
@@ -76,6 +87,17 @@ export function createDirectoryView({ dashboardService, toast }) {
 
       convsPagination.render(data);
     } catch (err) {
+      const el = document.getElementById("conversationsTable");
+      if (el) {
+        el.innerHTML =
+          `<div class="empty-state-stack">` +
+            `<span>បរាជ័យក្នុងការផ្ទុកទិន្នន័យការសន្ទនា</span>` +
+            `<button type="button" class="btn btn-sm" id="retryConvsBtn">ព្យាយាមម្តងទៀត</button>` +
+          `</div>`;
+        document.getElementById("retryConvsBtn")?.addEventListener("click", () => {
+          loadConversations({ page, size, requestId: convsPagination?.nextRequestId() });
+        });
+      }
       if (err.status !== 401 && err.status !== 403) {
         toast?.show("បរាជ័យក្នុងការផ្ទុកទិន្នន័យការសន្ទនា", "danger");
       }
@@ -130,8 +152,16 @@ export function createDirectoryView({ dashboardService, toast }) {
     onActivate() {
       const reqIdUser = usersPagination?.nextRequestId();
       const reqIdConv = convsPagination?.nextRequestId();
-      loadUsers({ page: 0, size: usersPagination?.getPageSize() || 10, requestId: reqIdUser });
-      loadConversations({ page: 0, size: convsPagination?.getPageSize() || 10, requestId: reqIdConv });
+      loadUsers({
+        page: usersPagination?.getCurrentPage() || 0,
+        size: usersPagination?.getPageSize() || 10,
+        requestId: reqIdUser
+      });
+      loadConversations({
+        page: convsPagination?.getCurrentPage() || 0,
+        size: convsPagination?.getPageSize() || 10,
+        requestId: reqIdConv
+      });
     },
 
     render() {}

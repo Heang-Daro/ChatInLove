@@ -15,6 +15,21 @@ export function createLoginView({ authService, onAuthenticated }) {
 
   const STRICT_EMAIL_REGEX = /^(?!.*\.\.)(?=.{3,254}$)[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 
+  const EYE_OPEN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const EYE_OFF_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+  function syncPwdToggleUi(visible) {
+    if (!togglePwdBtn) return;
+    togglePwdBtn.innerHTML = visible ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    togglePwdBtn.setAttribute("aria-pressed", visible ? "true" : "false");
+    togglePwdBtn.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+  }
+
+  function setLoading(loading, labelText = "កំពុងចូល...") {
+    if (submitBtn) submitBtn.disabled = loading;
+    if (submitLabel) submitLabel.textContent = loading ? labelText : "ចូលគណនីសុវត្ថិភាព";
+  }
+
   function setError(message) {
     if (!errorEl) return;
     if (message) {
@@ -27,12 +42,27 @@ export function createLoginView({ authService, onAuthenticated }) {
   }
 
   function show(message = "") {
+    if (passwordEl) {
+      passwordEl.type = "password";
+      syncPwdToggleUi(false);
+    }
     viewEl?.classList.remove("hidden");
     setError(message);
+    requestAnimationFrame(() => {
+      if (emailEl && !emailEl.value.trim()) {
+        emailEl.focus();
+      } else {
+        passwordEl?.focus();
+      }
+    });
   }
 
   function hide() {
     viewEl?.classList.add("hidden");
+    if (passwordEl) {
+      passwordEl.type = "password";
+      syncPwdToggleUi(false);
+    }
     setError("");
   }
 
@@ -48,11 +78,14 @@ export function createLoginView({ authService, onAuthenticated }) {
             client_id: cfg.googleClientId,
             callback: async (response) => {
               setError("");
+              setLoading(true, "កំពុងផ្ទៀងផ្ទាត់ Google...");
               try {
                 await authService.loginWithGoogle(response.credential);
                 onAuthenticated?.();
               } catch (err) {
                 show(err.message || "ការចូលគណនី Google បរាជ័យ។");
+              } finally {
+                setLoading(false);
               }
             }
           });
@@ -60,8 +93,9 @@ export function createLoginView({ authService, onAuthenticated }) {
           if (googleBtnWrap) {
             googleBtnWrap.classList.remove("hidden");
             const btnWidth = Math.min(356, Math.max(240, window.innerWidth - 96));
+            const isDark = document.documentElement.getAttribute("data-theme") === "dark";
             window.google.accounts.id.renderButton(googleBtnWrap, {
-              theme: "filled_black",
+              theme: isDark ? "filled_black" : "outline",
               size: "large",
               width: btnWidth
             });
@@ -75,10 +109,17 @@ export function createLoginView({ authService, onAuthenticated }) {
   }
 
   function mount() {
+    syncPwdToggleUi(false);
+
     togglePwdBtn?.addEventListener("click", () => {
       if (!passwordEl) return;
-      passwordEl.type = passwordEl.type === "password" ? "text" : "password";
+      const showPwd = passwordEl.type === "password";
+      passwordEl.type = showPwd ? "text" : "password";
+      syncPwdToggleUi(showPwd);
     });
+
+    emailEl?.addEventListener("input", () => setError(""));
+    passwordEl?.addEventListener("input", () => setError(""));
 
     formEl?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -89,16 +130,14 @@ export function createLoginView({ authService, onAuthenticated }) {
         emailEl?.focus();
         return;
       }
-      if (submitBtn) submitBtn.disabled = true;
-      if (submitLabel) submitLabel.textContent = "កំពុងចូល...";
+      setLoading(true, "កំពុងចូល...");
       try {
         await authService.loginWithPassword(email, passwordEl.value);
         onAuthenticated?.();
       } catch (err) {
         show(err.message || "អ៊ីមែល ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ។");
       } finally {
-        if (submitBtn) submitBtn.disabled = false;
-        if (submitLabel) submitLabel.textContent = "ចូលគណនីសុវត្ថិភាព";
+        setLoading(false);
       }
     });
 

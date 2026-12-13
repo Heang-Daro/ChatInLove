@@ -133,7 +133,7 @@
     <div class="main-area">
       <header class="header">
         <div class="header-left">
-          <button class="btn btn-icon btn-ghost menu-btn" id="menuBtn" type="button" aria-label="Open navigation menu" title="Menu">
+          <button class="btn btn-icon btn-ghost menu-btn" id="menuBtn" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar" title="Menu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div class="header-title-group">
@@ -142,7 +142,7 @@
           </div>
         </div>
         <div class="header-right">
-          <button class="live-status-pill" id="autoRefreshBtn" type="button" title="បិទ/បើក ធ្វើបច្ចុប្បន្នភាពស្វ័យប្រវត្តិ (១០វី)" aria-label="Toggle live auto-refresh">
+          <button class="live-status-pill" id="autoRefreshBtn" type="button" aria-pressed="true" title="បិទ/បើក ធ្វើបច្ចុប្បន្នភាពស្វ័យប្រវត្តិ (១០វី)" aria-label="Toggle live auto-refresh">
             <span class="dot pulse" id="liveDot"></span>
             <span id="autoRefreshLabel">ផ្ទាល់</span>
           </button>
@@ -228,7 +228,7 @@
           </div>
 
           <!-- Graphic Statistics Chart Container -->
-          <div id="overviewChartContainer" class="card" style="padding:16px; margin-bottom:18px;">
+          <div id="overviewChartContainer" class="card chart-card">
             <div class="empty-state">កំពុងផ្ទុកស្ថិតិ...</div>
           </div>
 
@@ -619,7 +619,7 @@
     </div>
   </div>
 
-  <div id="toastStack" class="toast-stack"></div>
+  <div id="toastStack" class="toast-stack" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="/dashboard/js/app.js"></script>
 </body>

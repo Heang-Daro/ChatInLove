@@ -17,7 +17,7 @@ export function initTheme(toggleBtnId = "themeBtn") {
       btn.setAttribute("aria-pressed", String(theme === "light"));
     }
     if (themeMeta) {
-      themeMeta.setAttribute("content", theme === "light" ? "#F8FAFC" : "#090D16");
+      themeMeta.setAttribute("content", theme === "light" ? "#F7F7FB" : "#0F0A18");
     }
   }
 

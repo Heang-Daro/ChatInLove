@@ -46,13 +46,20 @@ export function createLiveMonitorView() {
       renderTable(
         "liveLocationsTable",
         ["អ្នកប្រើប្រាស់", "កូអរដោនេ GPS", "ចំណងជើង", "ផុតកំណត់", "ផែនទី"],
-        locs.map((l) => [
-          `<span class="user-cell-name">${escapeHtml(l.username)}</span>`,
-          `<code>${Number(l.latitude).toFixed(5)}, ${Number(l.longitude).toFixed(5)}</code>`,
-          escapeHtml(l.label || "—"),
-          formatTime(l.expiresAt),
-          `<a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${encodeURIComponent(l.latitude)},${encodeURIComponent(l.longitude)}">ផែនទី ↗</a>`
-        ]),
+        locs.map((l) => {
+          const lat = Number(l.latitude);
+          const lng = Number(l.longitude);
+          const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+          return [
+            `<span class="user-cell-name">${escapeHtml(l.username)}</span>`,
+            hasCoords ? `<code>${lat.toFixed(5)}, ${lng.toFixed(5)}</code>` : "—",
+            escapeHtml(l.label || "—"),
+            formatTime(l.expiresAt),
+            hasCoords
+              ? `<a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}">ផែនទី ↗</a>`
+              : "—"
+          ];
+        }),
         "គ្មានការចែករំលែកទីតាំង GPS សកម្មនៅពេលនេះទេ"
       );
     }

@@ -107,6 +107,7 @@ const viewMap = new Map(views.map((v) => [v.id, v]));
 function closeMobileSidebar() {
   sidebarEl?.classList.remove("open");
   sidebarOverlayEl?.classList.add("hidden");
+  document.getElementById("menuBtn")?.setAttribute("aria-expanded", "false");
 }
 
 function switchTab(tabId) {
@@ -118,7 +119,13 @@ function switchTab(tabId) {
   if (pageTitle) pageTitle.textContent = view.title;
 
   document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.nav === tabId);
+    const isActive = btn.dataset.nav === tabId;
+    btn.classList.toggle("active", isActive);
+    if (isActive) {
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
   });
   views.forEach((v) => {
     document.getElementById(`tab-${v.id}`)?.classList.toggle("hidden", v.id !== tabId);
@@ -222,9 +229,10 @@ document.addEventListener("click", (e) => {
 });
 
 // ── Shell Controls ──
-document.getElementById("menuBtn")?.addEventListener("click", () => {
-  sidebarEl?.classList.toggle("open");
-  sidebarOverlayEl?.classList.toggle("hidden");
+document.getElementById("menuBtn")?.addEventListener("click", (e) => {
+  const isOpen = sidebarEl?.classList.toggle("open");
+  sidebarOverlayEl?.classList.toggle("hidden", !isOpen);
+  e.currentTarget?.setAttribute("aria-expanded", String(Boolean(isOpen)));
 });
 sidebarOverlayEl?.addEventListener("click", closeMobileSidebar);
 
@@ -236,6 +244,7 @@ autoRefreshBtn?.addEventListener("click", () => {
   const label = document.getElementById("autoRefreshLabel");
   const dot = document.getElementById("liveDot");
   autoRefreshBtn.classList.toggle("is-paused", !next);
+  autoRefreshBtn.setAttribute("aria-pressed", String(next));
   if (label) label.textContent = next ? "ផ្ទាល់" : "ផ្អាក";
   if (dot) {
     dot.classList.toggle("pulse", next);

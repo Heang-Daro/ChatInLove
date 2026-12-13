@@ -13,7 +13,9 @@ import org.dr.model.enums.UserRole;
 import org.dr.repository.BlockedIpRepository;
 import org.dr.repository.SecurityEventRepository;
 import org.dr.repository.UserRepository;
+import org.dr.service.security.SlidingWindowSecurityTracker;
 import org.dr.util.EmailValidation;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -39,7 +41,6 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * - Admin authorization with optional ADMIN_EMAILS bootstrap
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SocSecurityService {
 
@@ -60,6 +61,34 @@ public class SocSecurityService {
     private final UserRepository userRepository;
     private final PlatformTransactionManager transactionManager;
     private final ApplicationEventPublisher eventPublisher;
+    private final SlidingWindowSecurityTracker windowTracker;
+
+    @Autowired
+    public SocSecurityService(
+            SecurityEventRepository securityEventRepository,
+            BlockedIpRepository blockedIpRepository,
+            UserRepository userRepository,
+            PlatformTransactionManager transactionManager,
+            ApplicationEventPublisher eventPublisher,
+            SlidingWindowSecurityTracker windowTracker) {
+        this.securityEventRepository = securityEventRepository;
+        this.blockedIpRepository = blockedIpRepository;
+        this.userRepository = userRepository;
+        this.transactionManager = transactionManager;
+        this.eventPublisher = eventPublisher;
+        this.windowTracker = windowTracker != null ? windowTracker : new SlidingWindowSecurityTracker();
+    }
+
+    /** Backwards-compatible constructor for tests instantiating {@link SocSecurityService} manually. */
+    public SocSecurityService(
+            SecurityEventRepository securityEventRepository,
+            BlockedIpRepository blockedIpRepository,
+            UserRepository userRepository,
+            PlatformTransactionManager transactionManager,
+            ApplicationEventPublisher eventPublisher) {
+        this(securityEventRepository, blockedIpRepository, userRepository, transactionManager, eventPublisher,
+                new SlidingWindowSecurityTracker());
+    }
 
     private TransactionTemplate requiresNewTx() {
         TransactionTemplate tt = new TransactionTemplate(transactionManager);
@@ -81,18 +110,6 @@ public class SocSecurityService {
 
     // ip -> expiresAt (PERMANENT_BAN means no expiry)
     private final Map<String, Instant> blockedIpCache = new ConcurrentHashMap<>();
-    // key -> timestamps (epoch millis)
-    private final Map<String, Deque<Long>> rateWindows = new ConcurrentHashMap<>();
-    // ip -> violation timestamps (epoch millis)
-    private final Map<String, Deque<Long>> violationWindows = new ConcurrentHashMap<>();
-    // email -> failed login timestamps (epoch millis)
-    private final Map<String, Deque<Long>> failedLoginByEmail = new ConcurrentHashMap<>();
-    // email -> explicit lockout expiry timestamp (epoch millis)
-    private final Map<String, Long> lockedAccountsUntil = new ConcurrentHashMap<>();
-    // ip -> failed login timestamps (epoch millis)
-    private final Map<String, Deque<Long>> failedLoginByIp = new ConcurrentHashMap<>();
-    // ip -> distinct emails failed (credential stuffing detection)
-    private final Map<String, Set<String>> failedEmailsByIp = new ConcurrentHashMap<>();
 
     @PostConstruct
     void initBlocklistCache() {
@@ -220,90 +237,36 @@ public class SocSecurityService {
                                 String violationEventType,
                                 int autoBanViolationThreshold,
                                 int autoBanHours) {
-        long nowMs = System.currentTimeMillis();
-        long cutoffMs = nowMs - (windowSeconds * 1000L);
-        String key = bucket + ":" + ip;
-
-        Deque<Long> deque = rateWindows.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
-        synchronized (deque) {
-            while (!deque.isEmpty() && deque.peekFirst() < cutoffMs) {
-                deque.pollFirst();
-            }
-            if (deque.size() >= maxRequests) {
-                int violations = recordViolation("rl:" + bucket + ":" + ip, 15 * 60_000L);
-                SecuritySeverity severity = violations >= 3 ? SecuritySeverity.HIGH : SecuritySeverity.MEDIUM;
-                recordEventSafe(violationEventType, severity, ip, null, null, path, userAgent,
-                        "Exceeded " + maxRequests + " req/" + windowSeconds + "s (violation #" + violations + ")");
-                if (autoBanViolationThreshold > 0 && violations >= autoBanViolationThreshold) {
-                    try {
-                        banIp(ip, "Auto-banned after " + violations + " " + violationEventType + " violations on " + path,
-                                "SOC_AUTO", autoBanHours);
-                    } catch (Exception e) {
-                        log.warn("[SOC] Auto-ban failed for {}: {}", ip, e.getMessage());
-                    }
-                }
-                return false;
-            }
-            deque.addLast(nowMs);
+        if (windowTracker.tryAcquireRequestSlot(bucket, ip, maxRequests, windowSeconds)) {
             return true;
         }
+        int violations = windowTracker.recordViolation("rl:" + bucket + ":" + ip, 15 * 60_000L);
+        SecuritySeverity severity = violations >= 3 ? SecuritySeverity.HIGH : SecuritySeverity.MEDIUM;
+        recordEventSafe(violationEventType, severity, ip, null, null, path, userAgent,
+                "Exceeded " + maxRequests + " req/" + windowSeconds + "s (violation #" + violations + ")");
+        if (autoBanViolationThreshold > 0 && violations >= autoBanViolationThreshold) {
+            try {
+                banIp(ip, "Auto-banned after " + violations + " " + violationEventType + " violations on " + path,
+                        "SOC_AUTO", autoBanHours);
+            } catch (Exception e) {
+                log.warn("[SOC] Auto-ban failed for {}: {}", ip, e.getMessage());
+            }
+        }
+        return false;
     }
 
     // ── Brute-force Login Protection (5 failures -> 15 min lockout) ────────────
 
     public boolean isLoginAccountLocked(String normalizedEmail) {
-        if (normalizedEmail == null || normalizedEmail.isBlank()) return false;
-        long now = System.currentTimeMillis();
-        Long lockedUntil = lockedAccountsUntil.get(normalizedEmail);
-        if (lockedUntil != null) {
-            if (lockedUntil > now) {
-                return true;
-            }
-            lockedAccountsUntil.remove(normalizedEmail, lockedUntil);
-        }
-        Deque<Long> deque = failedLoginByEmail.get(normalizedEmail);
-        if (deque == null) return false;
-        long cutoff = now - LOGIN_LOCKOUT_DURATION_MS;
-        synchronized (deque) {
-            while (!deque.isEmpty() && deque.peekFirst() < cutoff) {
-                deque.pollFirst();
-            }
-            return deque.size() >= LOGIN_LOCKOUT_MAX_ATTEMPTS;
-        }
+        return windowTracker.isAccountLocked(normalizedEmail, LOGIN_LOCKOUT_MAX_ATTEMPTS, LOGIN_LOCKOUT_DURATION_MS);
     }
 
     public void recordFailedLogin(String normalizedEmail, String ip, String userAgent) {
-        long now = System.currentTimeMillis();
-        long cutoff = now - LOGIN_LOCKOUT_DURATION_MS;
-
-        int emailFailures = 0;
-        if (normalizedEmail != null && !normalizedEmail.isBlank()) {
-            Deque<Long> emailDeque = failedLoginByEmail.computeIfAbsent(normalizedEmail, k -> new ConcurrentLinkedDeque<>());
-            synchronized (emailDeque) {
-                while (!emailDeque.isEmpty() && emailDeque.peekFirst() < cutoff) emailDeque.pollFirst();
-                emailDeque.addLast(now);
-                emailFailures = emailDeque.size();
-            }
-            if (emailFailures >= LOGIN_LOCKOUT_MAX_ATTEMPTS) {
-                lockedAccountsUntil.put(normalizedEmail, now + LOGIN_LOCKOUT_DURATION_MS);
-            }
-        }
-
-        int ipFailures = 0;
-        int distinctEmails = 0;
-        if (ip != null && !ip.isBlank() && !"unknown".equals(ip)) {
-            Deque<Long> ipDeque = failedLoginByIp.computeIfAbsent(ip, k -> new ConcurrentLinkedDeque<>());
-            synchronized (ipDeque) {
-                while (!ipDeque.isEmpty() && ipDeque.peekFirst() < cutoff) ipDeque.pollFirst();
-                ipDeque.addLast(now);
-                ipFailures = ipDeque.size();
-            }
-            if (normalizedEmail != null && !normalizedEmail.isBlank()) {
-                Set<String> emails = failedEmailsByIp.computeIfAbsent(ip, k -> ConcurrentHashMap.newKeySet());
-                emails.add(normalizedEmail);
-                distinctEmails = emails.size();
-            }
-        }
+        var metrics = windowTracker.recordFailedLogin(
+                normalizedEmail, ip, LOGIN_LOCKOUT_MAX_ATTEMPTS, LOGIN_LOCKOUT_DURATION_MS);
+        int emailFailures = metrics.emailFailures();
+        int ipFailures = metrics.ipFailures();
+        int distinctEmails = metrics.distinctEmails();
 
         if (emailFailures >= LOGIN_LOCKOUT_MAX_ATTEMPTS) {
             recordEventSafe("AUTH_BRUTE_FORCE", SecuritySeverity.HIGH, ip, null, normalizedEmail,
@@ -334,10 +297,7 @@ public class SocSecurityService {
     }
 
     public void recordSuccessfulLogin(String normalizedEmail) {
-        if (normalizedEmail != null) {
-            failedLoginByEmail.remove(normalizedEmail);
-            lockedAccountsUntil.remove(normalizedEmail);
-        }
+        windowTracker.clearLoginFailures(normalizedEmail);
     }
 
     public void recordSuccessfulAdminLogin(User adminUser, String provider, String ip, String userAgent) {
@@ -691,38 +651,14 @@ public class SocSecurityService {
     }
 
     private int recordViolation(String key, long windowMs) {
-        long now = System.currentTimeMillis();
-        long cutoff = now - windowMs;
-        Deque<Long> deque = violationWindows.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
-        synchronized (deque) {
-            while (!deque.isEmpty() && deque.peekFirst() < cutoff) deque.pollFirst();
-            deque.addLast(now);
-            return deque.size();
-        }
+        return windowTracker.recordViolation(key, windowMs);
     }
 
     @Scheduled(fixedDelay = 300_000L)
     public void cleanupMemoryWindows() {
-        long nowMs = System.currentTimeMillis();
-        long cutoff = nowMs - (20 * 60_000L);
-        pruneMap(rateWindows, cutoff);
-        pruneMap(violationWindows, cutoff);
-        pruneMap(failedLoginByEmail, cutoff);
-        pruneMap(failedLoginByIp, cutoff);
-        lockedAccountsUntil.entrySet().removeIf(e -> e.getValue() <= nowMs);
-        failedEmailsByIp.keySet().retainAll(failedLoginByIp.keySet());
+        windowTracker.pruneExpiredWindows(20 * 60_000L);
         Instant now = Instant.now();
         blockedIpCache.entrySet().removeIf(e -> e.getValue().isBefore(now));
-    }
-
-    private void pruneMap(Map<String, Deque<Long>> map, long cutoff) {
-        map.entrySet().removeIf(entry -> {
-            Deque<Long> d = entry.getValue();
-            synchronized (d) {
-                while (!d.isEmpty() && d.peekFirst() < cutoff) d.pollFirst();
-                return d.isEmpty();
-            }
-        });
     }
 
     private String truncate(String val, int max) {

@@ -89,6 +89,7 @@ public class DefaultConversationPermissionPolicy implements ConversationPermissi
         boolean canStartCalls = true;
         boolean isBotConversation = false;
         boolean isOfficial = false;
+        boolean isVerified = false;
 
         ConversationStatus status = conversation != null ? conversation.getStatus() : null;
         if (status == ConversationStatus.REJECTED) {
@@ -118,6 +119,7 @@ public class DefaultConversationPermissionPolicy implements ConversationPermissi
                     Bot bot = botsByBotUserId != null ? botsByBotUserId.get(m.getUser().getId()) : null;
                     if (bot != null) {
                         isOfficial |= bot.isOfficial();
+                        isVerified |= bot.isVerified() || bot.isOfficial() || m.getUser().isVerified();
                         canSendMessages &= bot.isAllowUserMessages();
                         canStartCalls &= bot.isAllowCalls();
                         canSendVoice &= bot.isAllowVoice();
@@ -137,6 +139,7 @@ public class DefaultConversationPermissionPolicy implements ConversationPermissi
                 .canStartCalls(canStartCalls)
                 .isBotConversation(isBotConversation)
                 .isOfficial(isOfficial)
+                .isVerified(isVerified)
                 .build();
     }
 

@@ -7,6 +7,7 @@ import org.dr.dto.request.UpdateUserPlanRequest;
 import org.dr.model.User;
 import org.dr.service.AdminDashboardService;
 import org.dr.service.BotEntitlementService;
+import org.dr.service.BotService;
 import org.dr.service.SocSecurityService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +35,7 @@ public class AdminDashboardController {
     private final AdminDashboardService adminDashboardService;
     private final SocSecurityService socSecurityService;
     private final BotEntitlementService botEntitlementService;
+    private final BotService botService;
 
     @GetMapping("/overview")
     public ResponseEntity<Map<String, Object>> getOverview(
@@ -100,6 +102,18 @@ public class AdminDashboardController {
                 "planTier", updated.getPlanTier().name(),
                 "planExpiresAt", updated.getPlanExpiresAt() != null ? updated.getPlanExpiresAt().toString() : ""
         ));
+    }
+
+    @PatchMapping("/bots/{botId}/verify")
+    public ResponseEntity<Object> verifyBot(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String botId,
+            @RequestBody Map<String, Boolean> body) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        boolean verified = body == null || Boolean.TRUE.equals(body.getOrDefault("verified", Boolean.TRUE));
+        return ResponseEntity.ok(botService.setBotVerified(botId, verified));
     }
 
     private ResponseEntity<Object> checkAdmin(User principal, HttpServletRequest request) {

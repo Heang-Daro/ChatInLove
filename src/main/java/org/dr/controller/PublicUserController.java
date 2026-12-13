@@ -35,8 +35,16 @@ public class PublicUserController {
         if (searchTerm == null || searchTerm.isBlank()) return ResponseEntity.badRequest().build();
         List<User> users = repository.findByUsernameContainingIgnoreCase(searchTerm.trim());
         return ResponseEntity.ok(users.stream()
-                .map(u -> new UserResponse(u.getId(), u.getEmail(), u.getUsername(),
-                        u.getProfileImageUrl(), u.getForegroundImageUrl(), u.isBot()))
+                .map(u -> UserResponse.builder()
+                        .id(u.getId())
+                        .email(u.getEmail())
+                        .username(u.getUsername())
+                        .profileImageUrl(u.getProfileImageUrl())
+                        .foregroundImageUrl(u.getForegroundImageUrl())
+                        .isBot(u.isBot())
+                        .displayName(u.getDisplayName())
+                        .isVerified(u.isVerified())
+                        .build())
                 .collect(Collectors.toList()));
     }
 

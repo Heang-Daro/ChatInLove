@@ -71,6 +71,10 @@ public class User implements UserDetails {
     @Column(name = "is_bot", nullable = false)
     private boolean isBot = false;
 
+    @Builder.Default
+    @Column(name = "is_verified", nullable = false)
+    private boolean isVerified = false;
+
     @Column(name = "owner_id", length = 255)
     private String ownerId;
 

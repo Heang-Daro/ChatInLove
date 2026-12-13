@@ -337,6 +337,18 @@ public class BotService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    @Transactional
+    public BotResponse setBotVerified(String botId, boolean verified) {
+        Bot bot = botRepository.findByIdWithUser(botId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot not found"));
+        bot.setVerified(verified);
+        if (bot.getBotUser() != null) {
+            bot.getBotUser().setVerified(verified);
+            userRepository.save(bot.getBotUser());
+        }
+        return toBotResponse(botRepository.save(bot));
+    }
+
     private BotResponse toBotResponse(Bot bot) {
         return toBotResponse(bot, null);
     }
@@ -356,6 +368,7 @@ public class BotService {
                 .commands(bot.getCommands() != null ? List.copyOf(bot.getCommands()) : List.of())
                 .autoReplyRules(bot.getAutoReplyRules() != null ? List.copyOf(bot.getAutoReplyRules()) : List.of())
                 .isActive(bot.isActive())
+                .isVerified(bot.isVerified())
                 .allowCalls(bot.isAllowCalls())
                 .allowVoice(bot.isAllowVoice())
                 .allowFiles(bot.isAllowFiles())

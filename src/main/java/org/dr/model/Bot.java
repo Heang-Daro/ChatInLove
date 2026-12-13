@@ -69,6 +69,10 @@ public class Bot {
     @Builder.Default
     private boolean isOfficial = false;
 
+    @Column(name = "is_verified", nullable = false)
+    @Builder.Default
+    private boolean isVerified = false;
+
     @Column(name = "allow_user_messages", nullable = false)
     @Builder.Default
     private boolean allowUserMessages = true;

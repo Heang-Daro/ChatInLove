@@ -213,7 +213,8 @@ public class AuthenticationService {
         return new UserResponse(user.getId(), user.getEmail(), user.getUsername(),
                 user.getProfileImageUrl(), user.getForegroundImageUrl(),
                 user.isBot(), effectiveShareToken, user.getDisplayName(), user.getBio(),
-                user.getPreferredLanguage(), effectivePlan, user.getPlanExpiresAt());
+                user.getPreferredLanguage(), effectivePlan, user.getPlanExpiresAt(),
+                user.isVerified());
     }
 
     // -------------------------------------------------------------------------

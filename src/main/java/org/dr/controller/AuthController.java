@@ -84,6 +84,12 @@ public class AuthController {
         return ResponseEntity.ok(authService.updateProfile(user.getId(), request));
     }
 
+    @RequestMapping(value = "/language", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ResponseEntity<UserResponse> updatePreferredLanguage(@AuthenticationPrincipal User user,
+            @Valid @RequestBody org.dr.dto.request.UpdateLanguageRequest request) {
+        return ResponseEntity.ok(authService.updatePreferredLanguage(user.getId(), request.language()));
+    }
+
     @PostMapping("/profile/share-token/regenerate")
     public ResponseEntity<SharedProfileResponse> regenerateShareToken(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(sharedProfileService.regenerateShareToken(user.getId()));

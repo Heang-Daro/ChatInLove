@@ -171,6 +171,8 @@ public class AuthenticationService {
         if (userRepository.existsByEmailAndIdNot(normalizedEmail, userId)) {
             throw new DuplicateResourceException("Email already registered: " + normalizedEmail);
         }
+        org.dr.service.security.ReservedIdentityValidator.assertNotReserved(request.username(), "username");
+        org.dr.service.security.ReservedIdentityValidator.assertNotReserved(request.displayName(), "display name");
         user.setEmail(normalizedEmail);
         user.setUsername(request.username().trim());
         if (request.displayName() != null) {
@@ -179,6 +181,18 @@ public class AuthenticationService {
         if (request.bio() != null) {
             user.setBio(request.bio().isBlank() ? null : request.bio().trim());
         }
+        if (request.preferredLanguage() != null && !request.preferredLanguage().isBlank()) {
+            user.setPreferredLanguage(org.dr.service.notification.SupportedLanguage
+                    .requireSupportedCode(request.preferredLanguage()));
+        }
+        return toUserResponse(userRepository.save(user));
+    }
+
+    @Transactional
+    public UserResponse updatePreferredLanguage(String userId, String language) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        user.setPreferredLanguage(org.dr.service.notification.SupportedLanguage.requireSupportedCode(language));
         return toUserResponse(userRepository.save(user));
     }
 
@@ -194,7 +208,8 @@ public class AuthenticationService {
                 : user.getUsername();
         return new UserResponse(user.getId(), user.getEmail(), user.getUsername(),
                 user.getProfileImageUrl(), user.getForegroundImageUrl(),
-                user.isBot(), effectiveShareToken, user.getDisplayName(), user.getBio());
+                user.isBot(), effectiveShareToken, user.getDisplayName(), user.getBio(),
+                user.getPreferredLanguage());
     }
 
     // -------------------------------------------------------------------------
@@ -270,6 +285,14 @@ public class AuthenticationService {
     private AuthResponse createDeviceSessionAndReturnAuth(User user, DeviceLocationRequest bodyLocation, boolean isNewUser) {
         ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         HttpServletRequest request = attributes == null ? null : attributes.getRequest();
+
+        if (isNewUser && user.getPreferredLanguage() == null && request != null) {
+            org.dr.service.notification.SupportedLanguage.parseTag(request.getHeader("Accept-Language"))
+                    .ifPresent(lang -> {
+                        user.setPreferredLanguage(lang.code());
+                        userRepository.save(user);
+                    });
+        }
 
         String ipAddress = request != null ? getClientIpAddress(request) : "0.0.0.0";
         String userAgent = (request != null && request.getHeader("User-Agent") != null)

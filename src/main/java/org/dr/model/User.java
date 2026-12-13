@@ -83,6 +83,9 @@ public class User implements UserDetails {
     @Column(name = "bio", length = 500)
     private String bio;
 
+    @Column(name = "preferred_language", length = 16)
+    private String preferredLanguage;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 

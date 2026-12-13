@@ -1,18 +1,21 @@
 package org.dr.service;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.config.BotPlatformConfig;
 import org.dr.dto.bot.AuthActivityAlertEvent;
 import org.dr.dto.bot.InlineKeyboardButtonDto;
 import org.dr.model.Bot;
+import org.dr.model.User;
 import org.dr.repository.BotRepository;
+import org.dr.repository.UserRepository;
+import org.dr.service.notification.LoginNotificationLocalizer;
+import org.dr.service.notification.SupportedLanguage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,12 +25,26 @@ import java.util.Optional;
  * only to the user's OTHER active devices and never to the newly logged-in device (SRP).
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SystemNotificationService {
 
     private final BotRepository botRepository;
     private final MessageService messageService;
+    private final UserRepository userRepository;
+
+    @Autowired
+    public SystemNotificationService(BotRepository botRepository,
+                                     MessageService messageService,
+                                     UserRepository userRepository) {
+        this.botRepository = botRepository;
+        this.messageService = messageService;
+        this.userRepository = userRepository;
+    }
+
+    /** Backwards-compatible constructor for tests that instantiate without UserRepository. */
+    public SystemNotificationService(BotRepository botRepository, MessageService messageService) {
+        this(botRepository, messageService, null);
+    }
 
     @Async(BotPlatformConfig.BOT_DISPATCH_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -54,14 +71,16 @@ public class SystemNotificationService {
             return;
         }
 
-        String text = formatLoginNotification(event);
-        List<List<InlineKeyboardButtonDto>> buttons = buildActionButtons(event.deviceSessionId());
+        SupportedLanguage language = resolveUserLanguage(event);
+        LoginNotificationLocalizer.LocalizedLoginAlert alert = LoginNotificationLocalizer.format(event, language);
+        List<List<InlineKeyboardButtonDto>> buttons =
+                buildActionButtons(event.deviceSessionId(), alert.logoutButtonLabel());
 
         try {
             messageService.sendBotMessageExcludingDevice(
                     officialBotUserId,
                     event.userId(),
-                    text,
+                    alert.message(),
                     buttons,
                     event.deviceSessionId()
             );
@@ -71,55 +90,30 @@ public class SystemNotificationService {
         }
     }
 
-    static String formatLoginNotification(AuthActivityAlertEvent event) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("🔐 New Login to Your In Love Account\n\n");
-        sb.append("We noticed a new sign-in to your account:\n");
-
-        String device = formatDevice(event.deviceType(), event.deviceName());
-        if (device != null) {
-            sb.append("• Device: ").append(device).append("\n");
+    private SupportedLanguage resolveUserLanguage(AuthActivityAlertEvent event) {
+        String savedLanguage = null;
+        if (userRepository != null) {
+            savedLanguage = userRepository.findById(event.userId())
+                    .map(User::getPreferredLanguage)
+                    .orElse(null);
         }
-        if (event.provider() != null && !event.provider().isBlank()) {
-            sb.append("• Method: ").append(event.provider().trim()).append("\n");
-        }
-        if (event.ipAddress() != null && !event.ipAddress().isBlank()) {
-            sb.append("• IP: ").append(event.ipAddress().trim()).append("\n");
-        }
-        String location = formatLocation(event.city(), event.country());
-        if (location != null) {
-            sb.append("• Location: ").append(location).append("\n");
-        }
-        Instant ts = event.occurredAt() != null ? event.occurredAt() : Instant.now();
-        sb.append("• Time (UTC): ").append(ts).append("\n\n");
-        sb.append("If this was you, you can ignore this message. If not, revoke the session and change your password immediately.");
-        return sb.toString();
+        return SupportedLanguage.resolve(savedLanguage, event.country());
     }
 
-    private static List<List<InlineKeyboardButtonDto>> buildActionButtons(String deviceSessionId) {
+    static String formatLoginNotification(AuthActivityAlertEvent event) {
+        return LoginNotificationLocalizer.format(event, SupportedLanguage.EN).message();
+    }
+
+    static String formatLoginNotification(AuthActivityAlertEvent event, SupportedLanguage language) {
+        return LoginNotificationLocalizer.format(event, language).message();
+    }
+
+    private static List<List<InlineKeyboardButtonDto>> buildActionButtons(String deviceSessionId, String buttonLabel) {
         if (deviceSessionId == null || deviceSessionId.isBlank()) {
             return null;
         }
         return List.of(List.of(
-                new InlineKeyboardButtonDto("🚫 Not me (Revoke session)", "revoke_session:" + deviceSessionId)
+                new InlineKeyboardButtonDto(buttonLabel, "revoke_session:" + deviceSessionId)
         ));
-    }
-
-    private static String formatDevice(String deviceType, String deviceName) {
-        boolean hasType = deviceType != null && !deviceType.isBlank();
-        boolean hasName = deviceName != null && !deviceName.isBlank();
-        if (hasType && hasName) return deviceType.trim() + " (" + deviceName.trim() + ")";
-        if (hasName) return deviceName.trim();
-        if (hasType) return deviceType.trim();
-        return null;
-    }
-
-    private static String formatLocation(String city, String country) {
-        boolean hasCity = city != null && !city.isBlank();
-        boolean hasCountry = country != null && !country.isBlank();
-        if (hasCity && hasCountry) return city.trim() + ", " + country.trim();
-        if (hasCountry) return country.trim();
-        if (hasCity) return city.trim();
-        return null;
     }
 }

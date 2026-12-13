@@ -91,6 +91,7 @@ public class BotService {
         }
 
         String normalizedUsername = normalizeAndValidateBotUsername(request.username());
+        org.dr.service.security.ReservedIdentityValidator.assertNotReserved(request.name(), "bot name");
         if (userRepository.existsByUsernameIgnoreCase(normalizedUsername)) {
             throw new DuplicateResourceException("Bot username is already taken: " + normalizedUsername);
         }
@@ -143,6 +144,9 @@ public class BotService {
         Bot bot = requireOwnedBot(botId, owner);
 
         if (request.name() != null && !request.name().isBlank()) {
+            if (!bot.isOfficial() && !bot.isSystem()) {
+                org.dr.service.security.ReservedIdentityValidator.assertNotReserved(request.name(), "bot name");
+            }
             bot.setName(request.name().trim());
         }
         if (request.description() != null) {

@@ -18,10 +18,18 @@ public record UpdateProfileRequest(
         String displayName,
 
         @Size(max = 500, message = "Bio must be at most 500 characters")
-        String bio
+        String bio,
+
+        @Size(max = 16, message = "Preferred language must be at most 16 characters")
+        String preferredLanguage
 ) {
+    /** Backwards-compatible constructor for clients sending profile fields without language. */
+    public UpdateProfileRequest(String email, String username, String displayName, String bio) {
+        this(email, username, displayName, bio, null);
+    }
+
     /** Backwards-compatible constructor for clients sending only email and username. */
     public UpdateProfileRequest(String email, String username) {
-        this(email, username, null, null);
+        this(email, username, null, null, null);
     }
 }

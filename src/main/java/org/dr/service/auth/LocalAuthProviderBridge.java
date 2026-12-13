@@ -44,6 +44,7 @@ public class LocalAuthProviderBridge implements AuthProviderBridge {
             if (command.username() == null || command.username().isBlank()) {
                 throw new IllegalArgumentException("Username is required");
             }
+            org.dr.service.security.ReservedIdentityValidator.assertNotReserved(command.username(), "username");
             if (command.password().length() < 8) {
                 throw new IllegalArgumentException("Password must be at least 8 characters");
             }

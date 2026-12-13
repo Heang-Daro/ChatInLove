@@ -25,6 +25,8 @@ export function createDatabaseView({ databaseService, toast }) {
   let selectedTable = null;
   let inspectorMode = "rows"; // "rows" | "schema"
   let currentPage = 0;
+  let loadedStartPage = 0;
+  let loadedRows = [];
   let pageSize = 25;
   let sortBy = "";
   let sortDir = "desc";
@@ -33,6 +35,9 @@ export function createDatabaseView({ databaseService, toast }) {
   let inspectedRow = null;
   let searchDebounce = null;
   let isLoadingOverview = false;
+  let isLoadingTable = false;
+  let isLoadingMore = false;
+  let tableRequestId = 0;
 
   function formatGridCell(col, val) {
     if (val === null || val === undefined) {
@@ -343,9 +348,11 @@ export function createDatabaseView({ databaseService, toast }) {
     }
 
     paginationBar?.classList.remove("hidden");
-    const rows = lastTableData.content || lastTableData.rows || [];
+    const rows = loadedRows;
     const activeSortCol = lastTableData.sortBy || "";
     const activeSortDir = lastTableData.sortDir || "desc";
+    const totalPages = Math.max(1, Number(lastTableData.totalPages ?? Math.ceil(totalRows / pageSize)) || 1);
+    const hasMorePages = currentPage + 1 < totalPages;
 
     if (rows.length === 0) {
       container.innerHTML = `<div class="empty-state">${escapeHtml(
@@ -372,7 +379,7 @@ export function createDatabaseView({ databaseService, toast }) {
         })
       ].join("");
 
-      const baseRowNum = currentPage * pageSize;
+      const baseRowNum = loadedStartPage * pageSize;
       const tbodyRows = rows.map((r, idx) => {
         const cells = [
           `<td class="db-rownum-col">${baseRowNum + idx + 1}</td>`,
@@ -381,24 +388,32 @@ export function createDatabaseView({ databaseService, toast }) {
         return `<tr data-db-row-idx="${idx}">${cells}</tr>`;
       }).join("");
 
-      container.innerHTML = `<table class="db-grid"><thead><tr>${theadCells}</tr></thead><tbody>${tbodyRows}</tbody></table>`;
+      const loadMoreHtml = hasMorePages
+        ? `<div class="db-load-more-bar">` +
+            (isLoadingMore
+              ? `<span>កំពុងផ្ទុកទិន្នន័យបន្ថែម...</span>`
+              : `<span>រំកិលចុះក្រោម ឬចុចដើម្បីផ្ទុកបន្ថែម (${rows.length.toLocaleString()} / ${Number(totalRows).toLocaleString()} ជួរ)</span>` +
+                `<button type="button" class="btn btn-sm" data-db-action="load-more">ផ្ទុកបន្ថែម</button>`) +
+          `</div>`
+        : "";
+
+      container.innerHTML = `<table class="db-grid"><thead><tr>${theadCells}</tr></thead><tbody>${tbodyRows}</tbody></table>${loadMoreHtml}`;
     }
 
-    const totalPages = Math.max(1, lastTableData.totalPages ?? 1);
-    const startIdx = totalRows === 0 ? 0 : currentPage * pageSize + 1;
-    const endIdx = Math.min(totalRows, (currentPage + 1) * pageSize);
+    const startIdx = totalRows === 0 ? 0 : loadedStartPage * pageSize + 1;
+    const endIdx = Math.min(totalRows, loadedStartPage * pageSize + rows.length);
 
     if (pageInfo) {
-      pageInfo.textContent = `បង្ហាញ ${startIdx}–${endIdx} នៃ ${totalRows.toLocaleString()} ជួរ · ទំព័រទី ${currentPage + 1} នៃ ${totalPages}`;
+      pageInfo.textContent = `បង្ហាញ ${startIdx}–${endIdx} នៃ ${Number(totalRows).toLocaleString()} ជួរ · ទំព័រទី ${currentPage + 1} នៃ ${totalPages}`;
     }
-    if (firstBtn) firstBtn.disabled = currentPage <= 0;
-    if (prevBtn) prevBtn.disabled = currentPage <= 0;
-    if (nextBtn) nextBtn.disabled = currentPage + 1 >= totalPages;
-    if (lastBtn) lastBtn.disabled = currentPage + 1 >= totalPages;
+    if (firstBtn) firstBtn.disabled = isLoadingTable || loadedStartPage <= 0;
+    if (prevBtn) prevBtn.disabled = isLoadingTable || currentPage <= 0;
+    if (nextBtn) nextBtn.disabled = isLoadingTable || !hasMorePages;
+    if (lastBtn) lastBtn.disabled = isLoadingTable || !hasMorePages;
   }
 
   function openRowDrawer(rowIndex) {
-    const rows = lastTableData?.content || lastTableData?.rows || [];
+    const rows = loadedRows;
     const columns = lastTableData?.columns || [];
     const row = rows[rowIndex];
     if (!row) return;
@@ -409,7 +424,7 @@ export function createDatabaseView({ databaseService, toast }) {
     const subEl = document.getElementById("dbRowDrawerSub");
     const bodyEl = document.getElementById("dbRowDrawerBody");
 
-    if (titleEl) titleEl.textContent = `${lastTableData.tableName} · ជួរដេកទី #${currentPage * pageSize + rowIndex + 1}`;
+    if (titleEl) titleEl.textContent = `${lastTableData.tableName} · ជួរដេកទី #${loadedStartPage * pageSize + rowIndex + 1}`;
     if (subEl) subEl.textContent = `មាន ${columns.length} កូឡោន — ចុចលើតម្លៃដើម្បីចម្លង (Copy)`;
     if (bodyEl) {
       bodyEl.innerHTML = columns.map((col, idx) => {
@@ -438,31 +453,87 @@ export function createDatabaseView({ databaseService, toast }) {
     inspectedRow = null;
   }
 
-  async function loadTable(tableName, resetPage = false) {
+  async function loadTable(tableName, resetPageOrOpts = false) {
     if (!tableName) return;
+    const opts = typeof resetPageOrOpts === "object" && resetPageOrOpts !== null
+      ? resetPageOrOpts
+      : { resetPage: Boolean(resetPageOrOpts) };
+    const append = Boolean(opts.append);
+    const resetPage = Boolean(opts.resetPage);
+
     if (selectedTable !== tableName) {
       sortBy = "";
       sortDir = "desc";
     }
+    const targetPage = resetPage
+      ? 0
+      : (typeof opts.page === "number" ? Math.max(0, opts.page) : currentPage);
+
+    if (append && (isLoadingTable || isLoadingMore)) return;
+
+    const reqId = ++tableRequestId;
+    const prevSelectedTable = selectedTable;
     selectedTable = tableName;
-    if (resetPage) currentPage = 0;
+    isLoadingTable = !append;
+    isLoadingMore = append;
+
     renderTableTree();
     renderSelectedTableMeta();
 
     const container = document.getElementById("dbInspectorTable");
-    if (container) container.innerHTML = `<div class="empty-state">កំពុងផ្ទុកទិន្នន័យ ${escapeHtml(tableName)}...</div>`;
+    if (append) {
+      renderSpreadsheet();
+    } else if (container && (!lastTableData || prevSelectedTable !== tableName)) {
+      container.innerHTML = `<div class="empty-state">កំពុងផ្ទុកទិន្នន័យ ${escapeHtml(tableName)}...</div>`;
+    } else {
+      // Disable pagination buttons while loading without collapsing table scroll
+      ["dbFirstPageBtn", "dbPrevPageBtn", "dbNextPageBtn", "dbLastPageBtn"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = true;
+      });
+    }
 
     try {
-      lastTableData = await databaseService.fetchTableRows(tableName, {
-        page: currentPage,
+      const data = await databaseService.fetchTableRows(tableName, {
+        page: targetPage,
         size: pageSize,
         search: rowSearch,
         sortBy,
         sortDir
       });
+      if (reqId !== tableRequestId) return;
+
+      const pageRows = data.content || data.rows || [];
+      lastTableData = data;
+      currentPage = typeof data.number === "number" ? data.number : targetPage;
+
+      if (append) {
+        loadedRows = [...loadedRows, ...pageRows];
+      } else {
+        loadedStartPage = currentPage;
+        loadedRows = pageRows;
+        if (container) container.scrollTop = 0;
+      }
+
+      isLoadingTable = false;
+      isLoadingMore = false;
       renderSpreadsheet();
     } catch (err) {
+      if (reqId !== tableRequestId) return;
+      isLoadingTable = false;
+      isLoadingMore = false;
+      renderSpreadsheet();
       toast.show(err.message || `បរាជ័យក្នុងការផ្ទុកតារាង ${tableName}`, "danger");
+    }
+  }
+
+  function loadMoreIfAvailable() {
+    if (!selectedTable || !lastTableData || inspectorMode !== "rows") return;
+    if (isLoadingTable || isLoadingMore) return;
+    const totalRows = lastTableData.totalElements ?? lastTableData.totalRows ?? 0;
+    const totalPages = Math.max(1, Number(lastTableData.totalPages ?? Math.ceil(totalRows / pageSize)) || 1);
+    if (currentPage + 1 < totalPages) {
+      loadTable(selectedTable, { page: currentPage + 1, append: true });
     }
   }
 
@@ -578,6 +649,8 @@ export function createDatabaseView({ databaseService, toast }) {
             const searchEl = document.getElementById("dbRowSearchInput");
             if (searchEl) searchEl.value = "";
             await loadTable(actionBtn.dataset.table, true);
+          } else if (action === "load-more") {
+            loadMoreIfAvailable();
           } else if (action === "sort-col") {
             const colName = actionBtn.dataset.col;
             if (sortBy === colName) {
@@ -654,31 +727,36 @@ export function createDatabaseView({ databaseService, toast }) {
       });
 
       document.getElementById("dbFirstPageBtn")?.addEventListener("click", () => {
-        if (currentPage > 0) {
-          currentPage = 0;
-          loadTable(selectedTable, false);
+        if (!isLoadingTable && loadedStartPage > 0) {
+          loadTable(selectedTable, { page: 0, append: false });
         }
       });
       document.getElementById("dbPrevPageBtn")?.addEventListener("click", () => {
-        if (currentPage > 0) {
-          currentPage--;
-          loadTable(selectedTable, false);
+        if (!isLoadingTable && currentPage > 0) {
+          loadTable(selectedTable, { page: Math.max(0, loadedStartPage - 1), append: false });
         }
       });
       document.getElementById("dbNextPageBtn")?.addEventListener("click", () => {
-        const totalPages = lastTableData?.totalPages ?? 1;
-        if (currentPage + 1 < totalPages) {
-          currentPage++;
-          loadTable(selectedTable, false);
+        const totalRows = lastTableData?.totalElements ?? lastTableData?.totalRows ?? 0;
+        const totalPages = Math.max(1, Number(lastTableData?.totalPages ?? Math.ceil(totalRows / pageSize)) || 1);
+        if (!isLoadingTable && currentPage + 1 < totalPages) {
+          loadTable(selectedTable, { page: currentPage + 1, append: false });
         }
       });
       document.getElementById("dbLastPageBtn")?.addEventListener("click", () => {
-        const totalPages = Math.max(1, lastTableData?.totalPages ?? 1);
-        if (currentPage + 1 < totalPages) {
-          currentPage = totalPages - 1;
-          loadTable(selectedTable, false);
+        const totalRows = lastTableData?.totalElements ?? lastTableData?.totalRows ?? 0;
+        const totalPages = Math.max(1, Number(lastTableData?.totalPages ?? Math.ceil(totalRows / pageSize)) || 1);
+        if (!isLoadingTable && currentPage + 1 < totalPages) {
+          loadTable(selectedTable, { page: totalPages - 1, append: false });
         }
       });
+
+      document.getElementById("dbInspectorTable")?.addEventListener("scroll", (e) => {
+        const el = e.currentTarget;
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+          loadMoreIfAvailable();
+        }
+      }, { passive: true });
 
       document.getElementById("dbCloseDrawerBtn")?.addEventListener("click", closeRowDrawer);
       document.getElementById("dbRowDrawerBackdrop")?.addEventListener("click", (e) => {

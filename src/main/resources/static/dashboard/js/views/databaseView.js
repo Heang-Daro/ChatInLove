@@ -1,5 +1,8 @@
 import { escapeHtml, formatTime } from "../core/formatters.js";
 import { renderTable } from "../ui/table.js";
+import { createMigrationSheetController } from "./database/migrationSheet.js";
+import { createRowDrawerController } from "./database/rowDrawer.js";
+import { renderDatabaseSpreadsheet } from "./database/spreadsheetGrid.js";
 
 const TABLE_ICON_SVG =
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">` +
@@ -7,16 +10,10 @@ const TABLE_ICON_SVG =
   `<line x1="3" y1="9" x2="21" y2="9"/>` +
   `<line x1="9" y1="21" x2="9" y2="9"/></svg>`;
 
-const CHECK_ICON_SVG =
-  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">` +
-  `<polyline points="20 6 9 17 4 12"/></svg>`;
-
 /**
- * Khmer Studio Layout for Database & Tables (SRP / LSP):
- * - Left tables tree sidebar with Flyway migration version filter & search
- * - Right spreadsheet-style data grid with column types, clickable column sort,
- *   sticky row numbers, Data/Definition switcher, CSV/JSON export, and slide-over Row Inspector
- * - Dedicated Flyway Migrations sub-tab
+ * Khmer Studio Layout coordinator for Database & Tables (SRP / LSP):
+ * delegates Migration Sheet, Row Inspector Drawer, and Spreadsheet Grid rendering
+ * to focused UI modules.
  */
 export function createDatabaseView({ databaseService, toast }) {
   let overview = null;
@@ -32,47 +29,16 @@ export function createDatabaseView({ databaseService, toast }) {
   let sortDir = "desc";
   let rowSearch = "";
   let lastTableData = null;
-  let inspectedRow = null;
   let searchDebounce = null;
   let isLoadingOverview = false;
   let isLoadingTable = false;
   let isLoadingMore = false;
   let tableRequestId = 0;
 
-  function formatGridCell(col, val) {
-    if (val === null || val === undefined) {
-      return `<span class="null-val">NULL</span>`;
-    }
-    if (typeof val === "boolean") {
-      return `<span class="${val ? "db-bool-true" : "db-bool-false"}">${val}</span>`;
-    }
-    const str = typeof val === "object" ? JSON.stringify(val) : String(val);
-    if (str === "***REDACTED***" || col.sensitive) {
-      return `<span class="redacted-val">${escapeHtml(str)}</span>`;
-    }
-    const lowerType = (col.type || "").toLowerCase();
-    if (lowerType.includes("json") && (str.startsWith("{") || str.startsWith("["))) {
-      const preview = str.length > 42 ? str.slice(0, 42) + "…" : str;
-      return `<span class="db-json-pill" title="${escapeHtml(str)}">${escapeHtml(preview)}</span>`;
-    }
-    const preview = str.length > 64 ? str.slice(0, 64) + "…" : str;
-    return `<span title="${escapeHtml(str)}">${escapeHtml(preview)}</span>`;
-  }
-
-  function formatPrettyValue(val) {
-    if (val === null || val === undefined) return "NULL";
-    if (typeof val === "object") return JSON.stringify(val, null, 2);
-    const str = String(val);
-    const trimmed = str.trim();
-    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
-      try {
-        return JSON.stringify(JSON.parse(trimmed), null, 2);
-      } catch (_) {
-        return str;
-      }
-    }
-    return str;
-  }
+  const rowDrawer = createRowDrawerController({ toast });
+  const migrationSheet = createMigrationSheetController({
+    onSelectMigration: applyMigrationSelection
+  });
 
   function switchSubTab(subTab) {
     activeSubTab = subTab;
@@ -82,122 +48,16 @@ export function createDatabaseView({ databaseService, toast }) {
     document.getElementById("dbTabMigrationsBtn")?.classList.toggle("active", subTab === "migrations");
   }
 
-  function renderMigrationOptions() {
-    const listEl = document.getElementById("dbMigrationOptionList");
-    if (!listEl) return;
-
-    const migrations = overview?.migrations || [];
-    const q = (document.getElementById("dbMigrationSearchInput")?.value || "").trim().toLowerCase();
-    const items = [];
-
-    if (!q || "គ្រប់កំណែ migration ទាំងអស់".includes(q) || "all".includes(q)) {
-      const isAll = selectedMigration === "ALL";
-      items.push(
-        `<button type="button" class="mig-option ${isAll ? "active" : ""}" role="option" aria-selected="${isAll}" data-mig-option="ALL">` +
-          `<span class="mig-option-left">` +
-            `<span class="mig-option-ver">ALL</span>` +
-            `<span class="mig-option-text"><span class="mig-option-desc">គ្រប់កំណែ Migration ទាំងអស់</span></span>` +
-          `</span>` +
-          `<span class="mig-option-meta">` +
-            `<span class="mig-option-tbl">${migrations.length} កំណែ</span>` +
-            `<span class="mig-option-check">${CHECK_ICON_SVG}</span>` +
-          `</span>` +
-        `</button>`
-      );
-    }
-
-    for (const m of migrations) {
-      const ver = String(m.version || "");
-      const desc = String(m.description || "");
-      if (q && !ver.toLowerCase().includes(q) && !desc.toLowerCase().includes(q)) {
-        continue;
-      }
-      const active = selectedMigration === m.version;
-      const countLabel = m.allTablesAffected ? "គ្រប់តារាង" : `${(m.affectedTables || []).length} តារាង`;
-      items.push(
-        `<button type="button" class="mig-option ${active ? "active" : ""}" role="option" aria-selected="${active}" data-mig-option="${escapeHtml(ver)}">` +
-          `<span class="mig-option-left">` +
-            `<span class="mig-option-ver">${escapeHtml(ver)}</span>` +
-            `<span class="mig-option-text"><span class="mig-option-desc">${escapeHtml(desc)}</span></span>` +
-          `</span>` +
-          `<span class="mig-option-meta">` +
-            `<span class="mig-option-tbl">${escapeHtml(countLabel)}</span>` +
-            `<span class="mig-option-check">${CHECK_ICON_SVG}</span>` +
-          `</span>` +
-        `</button>`
-      );
-    }
-
-    listEl.innerHTML = items.length > 0
-      ? items.join("")
-      : `<div class="empty-state">មិនរកឃើញកំណែ Migration ដែលត្រូវនឹង "${escapeHtml(q)}"</div>`;
-  }
-
-  function openMigrationSheet() {
-    const backdrop = document.getElementById("dbMigrationSheetBackdrop");
-    const triggerBtn = document.getElementById("dbMigrationPickerBtn");
-    const searchEl = document.getElementById("dbMigrationSearchInput");
-    if (!backdrop) return;
-
-    if (searchEl) searchEl.value = "";
-    renderMigrationOptions();
-    backdrop.classList.remove("hidden");
-    triggerBtn?.setAttribute("aria-expanded", "true");
-    if (searchEl && window.innerWidth >= 768) {
-      searchEl.focus();
-    }
-  }
-
-  function closeMigrationSheet() {
-    document.getElementById("dbMigrationSheetBackdrop")?.classList.add("hidden");
-    document.getElementById("dbMigrationPickerBtn")?.setAttribute("aria-expanded", "false");
-  }
-
   async function applyMigrationSelection(version) {
     selectedMigration = version || "ALL";
-    renderMigrationControls();
+    migrationSheet.renderControls(overview?.migrations || [], selectedMigration);
     renderTableTree();
     renderMigrationsList();
     renderSelectedTableMeta();
-    closeMigrationSheet();
+    migrationSheet.close();
     const matching = getFilteredTables();
     if (matching.length > 0 && !matching.some((t) => t.tableName === selectedTable)) {
       await loadTable(matching[0].tableName, true);
-    }
-  }
-
-  function renderMigrationControls() {
-    const migrations = overview?.migrations || [];
-    const badgeEl = document.getElementById("dbMigrationPickerBadge");
-    const labelEl = document.getElementById("dbMigrationPickerLabel");
-    const sheetCountEl = document.getElementById("dbMigrationSheetCount");
-    const noticeEl = document.getElementById("dbFilterNotice");
-    const tabCount = document.getElementById("dbMigTabCount");
-
-    if (tabCount) tabCount.textContent = String(migrations.length);
-    if (sheetCountEl) sheetCountEl.textContent = String(migrations.length);
-
-    if (selectedMigration === "ALL") {
-      if (badgeEl) badgeEl.textContent = "ALL";
-      if (labelEl) labelEl.textContent = `គ្រប់កំណែ Migration (${migrations.length})`;
-    } else {
-      const mig = migrations.find((m) => m.version === selectedMigration);
-      if (badgeEl) badgeEl.textContent = selectedMigration;
-      if (labelEl) labelEl.textContent = mig?.description || selectedMigration;
-    }
-
-    renderMigrationOptions();
-
-    if (noticeEl) {
-      if (selectedMigration === "ALL") {
-        noticeEl.classList.add("hidden");
-      } else {
-        const mig = migrations.find((m) => m.version === selectedMigration);
-        noticeEl.innerHTML =
-          `<span title="${escapeHtml(mig?.description || "")}">តម្រង: ${escapeHtml(selectedMigration)}</span>` +
-          `<button class="btn btn-ghost btn-sm db-filter-clear-btn" type="button" data-db-action="filter-mig" data-version="ALL">✕</button>`;
-        noticeEl.classList.remove("hidden");
-      }
     }
   }
 
@@ -297,160 +157,21 @@ export function createDatabaseView({ databaseService, toast }) {
   }
 
   function renderSpreadsheet() {
-    const container = document.getElementById("dbInspectorTable");
-    const countPill = document.getElementById("dbInspectorCountPill");
-    const sortHint = document.getElementById("dbSortHint");
-    const pageInfo = document.getElementById("dbPageInfo");
-    const firstBtn = document.getElementById("dbFirstPageBtn");
-    const prevBtn = document.getElementById("dbPrevPageBtn");
-    const nextBtn = document.getElementById("dbNextPageBtn");
-    const lastBtn = document.getElementById("dbLastPageBtn");
-    const paginationBar = document.getElementById("dbPaginationBar");
-
-    document.getElementById("dbModeRowsBtn")?.classList.toggle("active", inspectorMode === "rows");
-    document.getElementById("dbModeSchemaBtn")?.classList.toggle("active", inspectorMode === "schema");
-
-    if (!container) return;
-    if (!selectedTable || !lastTableData) {
-      container.innerHTML = `<div class="empty-state">សូមជ្រើសរើសតារាងពីផ្ទាំងខាងឆ្វេងដើម្បីពិនិត្យមើលទិន្នន័យ។</div>`;
-      return;
+    if (selectedTable && lastTableData) {
+      renderSelectedTableMeta();
     }
-
-    renderSelectedTableMeta();
-
-    const totalRows = lastTableData.totalElements ?? lastTableData.totalRows ?? 0;
-    const columns = lastTableData.columns || [];
-    if (countPill) countPill.textContent = `${Number(totalRows).toLocaleString()} ជួរ · ${columns.length} កូឡោន`;
-
-    if (sortHint) {
-      sortHint.textContent = lastTableData.sortBy
-        ? `តម្រៀបតាម ${lastTableData.sortBy} (${(lastTableData.sortDir || "desc").toUpperCase()}) · ចុចលើជួរដេកដើម្បីមើលលម្អិត`
-        : "ចុចលើក្បាលកូឡោនដើម្បីតម្រៀប · ចុចលើជួរដេកដើម្បីមើលលម្អិត";
-    }
-
-    if (inspectorMode === "schema") {
-      paginationBar?.classList.add("hidden");
-      renderTable(
-        "dbInspectorTable",
-        ["#", "ឈ្មោះកូឡោន", "ប្រភេទទិន្នន័យ", "Key", "អាច Null", "តម្លៃដើម", "សន្តិសុខ"],
-        columns.map((c, idx) => [
-          String(idx + 1),
-          `<code>${escapeHtml(c.name)}</code>`,
-          `<code>${escapeHtml(c.type)}</code>`,
-          c.primaryKey ? `<span class="db-col-pk">PK</span>` : "—",
-          c.nullable ? `<span class="pill">NULL</span>` : `<span class="pill warn">NOT NULL</span>`,
-          c.defaultValue ? `<code>${escapeHtml(c.defaultValue)}</code>` : "—",
-          c.sensitive ? `<span class="pill danger">លាក់ទិន្នន័យ</span>` : `<span class="pill ok">បង្ហាញ</span>`
-        ]),
-        "មិនរកឃើញកូឡោន"
-      );
-      return;
-    }
-
-    paginationBar?.classList.remove("hidden");
-    const rows = loadedRows;
-    const activeSortCol = lastTableData.sortBy || "";
-    const activeSortDir = lastTableData.sortDir || "desc";
-    const totalPages = Math.max(1, Number(lastTableData.totalPages ?? Math.ceil(totalRows / pageSize)) || 1);
-    const hasMorePages = currentPage + 1 < totalPages;
-
-    if (rows.length === 0) {
-      container.innerHTML = `<div class="empty-state">${escapeHtml(
-        rowSearch ? `មិនរកឃើញជួរដេកដែលត្រូវនឹង "${rowSearch}" ក្នុង ${lastTableData.tableName}` : `តារាង "${lastTableData.tableName}" គ្មានទិន្នន័យទេ`
-      )}</div>`;
-    } else {
-      const theadCells = [
-        `<th class="db-rownum-col">#</th>`,
-        ...columns.map((col) => {
-          const isSorted = activeSortCol.toLowerCase() === col.name.toLowerCase();
-          const arrow = isSorted ? (activeSortDir === "asc" ? "↑" : "↓") : "";
-          return (
-            `<th>` +
-              `<button class="db-col-btn" data-db-action="sort-col" data-col="${escapeHtml(col.name)}" title="តម្រៀបតាម ${escapeHtml(col.name)}">` +
-                `<span class="db-col-top">` +
-                  `${col.primaryKey ? `<span class="db-col-pk">PK</span>` : ""}` +
-                  `${escapeHtml(col.name)}` +
-                  `${arrow ? `<span class="db-sort-arrow">${arrow}</span>` : ""}` +
-                `</span>` +
-                `<span class="db-col-type">${escapeHtml(col.type)}</span>` +
-              `</button>` +
-            `</th>`
-          );
-        })
-      ].join("");
-
-      const baseRowNum = loadedStartPage * pageSize;
-      const tbodyRows = rows.map((r, idx) => {
-        const cells = [
-          `<td class="db-rownum-col">${baseRowNum + idx + 1}</td>`,
-          ...columns.map((c) => `<td>${formatGridCell(c, r[c.name])}</td>`)
-        ].join("");
-        return `<tr data-db-row-idx="${idx}">${cells}</tr>`;
-      }).join("");
-
-      const loadMoreHtml = hasMorePages
-        ? `<div class="db-load-more-bar">` +
-            (isLoadingMore
-              ? `<span>កំពុងផ្ទុកទិន្នន័យបន្ថែម...</span>`
-              : `<span>រំកិលចុះក្រោម ឬចុចដើម្បីផ្ទុកបន្ថែម (${rows.length.toLocaleString()} / ${Number(totalRows).toLocaleString()} ជួរ)</span>` +
-                `<button type="button" class="btn btn-sm" data-db-action="load-more">ផ្ទុកបន្ថែម</button>`) +
-          `</div>`
-        : "";
-
-      container.innerHTML = `<table class="db-grid"><thead><tr>${theadCells}</tr></thead><tbody>${tbodyRows}</tbody></table>${loadMoreHtml}`;
-    }
-
-    const startIdx = totalRows === 0 ? 0 : loadedStartPage * pageSize + 1;
-    const endIdx = Math.min(totalRows, loadedStartPage * pageSize + rows.length);
-
-    if (pageInfo) {
-      pageInfo.textContent = `បង្ហាញ ${startIdx}–${endIdx} នៃ ${Number(totalRows).toLocaleString()} ជួរ · ទំព័រទី ${currentPage + 1} នៃ ${totalPages}`;
-    }
-    if (firstBtn) firstBtn.disabled = isLoadingTable || loadedStartPage <= 0;
-    if (prevBtn) prevBtn.disabled = isLoadingTable || currentPage <= 0;
-    if (nextBtn) nextBtn.disabled = isLoadingTable || !hasMorePages;
-    if (lastBtn) lastBtn.disabled = isLoadingTable || !hasMorePages;
-  }
-
-  function openRowDrawer(rowIndex) {
-    const rows = loadedRows;
-    const columns = lastTableData?.columns || [];
-    const row = rows[rowIndex];
-    if (!row) return;
-    inspectedRow = row;
-
-    const backdrop = document.getElementById("dbRowDrawerBackdrop");
-    const titleEl = document.getElementById("dbRowDrawerTitle");
-    const subEl = document.getElementById("dbRowDrawerSub");
-    const bodyEl = document.getElementById("dbRowDrawerBody");
-
-    if (titleEl) titleEl.textContent = `${lastTableData.tableName} · ជួរដេកទី #${loadedStartPage * pageSize + rowIndex + 1}`;
-    if (subEl) subEl.textContent = `មាន ${columns.length} កូឡោន — ចុចលើតម្លៃដើម្បីចម្លង (Copy)`;
-    if (bodyEl) {
-      bodyEl.innerHTML = columns.map((col, idx) => {
-        const raw = row[col.name];
-        const formatted = formatPrettyValue(raw);
-        return (
-          `<div class="drawer-field">` +
-            `<div class="drawer-field-head">` +
-              `<div class="status-group" style="gap:6px">` +
-                `${col.primaryKey ? `<span class="db-col-pk">PK</span>` : ""}` +
-                `<span class="drawer-field-name">${escapeHtml(col.name)}</span>` +
-                `<span class="db-col-type">${escapeHtml(col.type)}</span>` +
-              `</div>` +
-              `<button class="btn btn-sm btn-ghost" data-db-copy-col="${idx}">ចម្លង</button>` +
-            `</div>` +
-            `<pre class="drawer-field-val">${escapeHtml(formatted)}</pre>` +
-          `</div>`
-        );
-      }).join("");
-    }
-    backdrop?.classList.remove("hidden");
-  }
-
-  function closeRowDrawer() {
-    document.getElementById("dbRowDrawerBackdrop")?.classList.add("hidden");
-    inspectedRow = null;
+    renderDatabaseSpreadsheet({
+      selectedTable,
+      lastTableData,
+      inspectorMode,
+      loadedRows,
+      loadedStartPage,
+      currentPage,
+      pageSize,
+      rowSearch,
+      isLoadingTable,
+      isLoadingMore
+    });
   }
 
   async function loadTable(tableName, resetPageOrOpts = false) {
@@ -486,7 +207,6 @@ export function createDatabaseView({ databaseService, toast }) {
     } else if (container && (!lastTableData || prevSelectedTable !== tableName)) {
       container.innerHTML = `<div class="empty-state">កំពុងផ្ទុកទិន្នន័យ ${escapeHtml(tableName)}...</div>`;
     } else {
-      // Disable pagination buttons while loading without collapsing table scroll
       ["dbFirstPageBtn", "dbPrevPageBtn", "dbNextPageBtn", "dbLastPageBtn"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.disabled = true;
@@ -561,7 +281,7 @@ export function createDatabaseView({ databaseService, toast }) {
       if (latestPill) latestPill.textContent = `កំណែចុងក្រោយ: ${summary.latestMigrationVersion || "—"}`;
       if (navBadge) navBadge.textContent = summary.tableCount ?? 0;
 
-      renderMigrationControls();
+      migrationSheet.renderControls(overview?.migrations || [], selectedMigration);
       renderTableTree();
       renderMigrationsList();
 
@@ -615,13 +335,8 @@ export function createDatabaseView({ databaseService, toast }) {
         }
 
         const copyBtn = e.target.closest("[data-db-copy-col]");
-        if (copyBtn && inspectedRow && lastTableData) {
-          const idx = parseInt(copyBtn.dataset.dbCopyCol, 10);
-          const col = lastTableData.columns?.[idx];
-          if (col) {
-            await navigator.clipboard?.writeText(formatPrettyValue(inspectedRow[col.name]));
-            toast.show(`បានចម្លង ${col.name}`, "ok");
-          }
+        if (copyBtn) {
+          await rowDrawer.copyColumn(parseInt(copyBtn.dataset.dbCopyCol, 10));
           return;
         }
 
@@ -630,14 +345,14 @@ export function createDatabaseView({ databaseService, toast }) {
           const action = actionBtn.dataset.dbAction;
           if (action === "filter-mig") {
             selectedMigration = actionBtn.dataset.version || "ALL";
-            renderMigrationControls();
+            migrationSheet.renderControls(overview?.migrations || [], selectedMigration);
             renderTableTree();
             renderMigrationsList();
             renderSelectedTableMeta();
           } else if (action === "inspect-mig") {
             selectedMigration = actionBtn.dataset.version || "ALL";
             switchSubTab("editor");
-            renderMigrationControls();
+            migrationSheet.renderControls(overview?.migrations || [], selectedMigration);
             renderTableTree();
             renderMigrationsList();
             const matching = getFilteredTables();
@@ -665,22 +380,22 @@ export function createDatabaseView({ databaseService, toast }) {
         }
 
         const rowTr = e.target.closest("tr[data-db-row-idx]");
-        if (rowTr) {
-          openRowDrawer(parseInt(rowTr.dataset.dbRowIdx, 10));
+        if (rowTr && lastTableData) {
+          const rowIndex = parseInt(rowTr.dataset.dbRowIdx, 10);
+          rowDrawer.open({
+            tableName: lastTableData.tableName,
+            absoluteRowNumber: loadedStartPage * pageSize + rowIndex + 1,
+            columns: lastTableData.columns || [],
+            row: loadedRows[rowIndex]
+          });
         }
       });
 
-      document.getElementById("dbMigrationPickerBtn")?.addEventListener("click", openMigrationSheet);
-      document.getElementById("dbMigrationSheetCloseBtn")?.addEventListener("click", closeMigrationSheet);
-      document.getElementById("dbMigrationSheetBackdrop")?.addEventListener("click", (e) => {
-        if (e.target.id === "dbMigrationSheetBackdrop") closeMigrationSheet();
+      migrationSheet.bindEvents({
+        getMigrations: () => overview?.migrations || [],
+        getSelectedMigration: () => selectedMigration
       });
-      document.getElementById("dbMigrationSearchInput")?.addEventListener("input", renderMigrationOptions);
-      document.getElementById("dbMigrationOptionList")?.addEventListener("click", async (e) => {
-        const opt = e.target.closest("[data-mig-option]");
-        if (!opt) return;
-        await applyMigrationSelection(opt.dataset.migOption);
-      });
+      rowDrawer.bindEvents();
 
       document.getElementById("dbTableSearch")?.addEventListener("input", renderTableTree);
       document.getElementById("dbRefreshBtn")?.addEventListener("click", () => loadOverview(true));
@@ -758,19 +473,10 @@ export function createDatabaseView({ databaseService, toast }) {
         }
       }, { passive: true });
 
-      document.getElementById("dbCloseDrawerBtn")?.addEventListener("click", closeRowDrawer);
-      document.getElementById("dbRowDrawerBackdrop")?.addEventListener("click", (e) => {
-        if (e.target.id === "dbRowDrawerBackdrop") closeRowDrawer();
-      });
-      document.getElementById("dbCopyRowJsonBtn")?.addEventListener("click", async () => {
-        if (!inspectedRow) return;
-        await navigator.clipboard?.writeText(JSON.stringify(inspectedRow, null, 2));
-        toast.show("បានចម្លង JSON ពេញលេញ", "ok");
-      });
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
-          closeMigrationSheet();
-          closeRowDrawer();
+          migrationSheet.close();
+          rowDrawer.close();
         }
       });
     },

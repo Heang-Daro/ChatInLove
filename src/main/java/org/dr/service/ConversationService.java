@@ -7,6 +7,7 @@ import org.dr.dto.request.CreateGroupConversationRequest;
 import org.dr.dto.request.CreatePrivateConversationRequest;
 import org.dr.dto.request.UpdateMemberPermissionsRequest;
 import org.dr.dto.response.ConversationMemberResponse;
+import org.dr.dto.response.ConversationPermissionsResponse;
 import org.dr.dto.response.ConversationResponse;
 import org.dr.dto.response.MemberPermissionsResponse;
 import org.dr.dto.response.MessageResponse;
@@ -82,14 +83,14 @@ public class ConversationService {
         Slice<Conversation> conversations = (since != null)
                 ? conversationRepository.findActiveConversationsForUserChangedSince(userId, since, pageable)
                 : conversationRepository.findActiveConversationsForUser(userId, pageable);
-        return toResponseSlice(conversations, true);
+        return toResponseSlice(conversations, true, userId);
     }
 
     @Transactional(readOnly = true)
     public Slice<ConversationResponse> getPendingRequests(String userId, Pageable pageable) {
         Slice<Conversation> conversations =
                 conversationRepository.findPendingRequestsForRecipient(userId, pageable);
-        return toResponseSlice(conversations, true);
+        return toResponseSlice(conversations, true, userId);
     }
 
     @Transactional
@@ -104,7 +105,7 @@ public class ConversationService {
                 : backgroundTemplate.trim();
         conversation.setBackgroundTemplate(normalized);
         conversationRepository.save(conversation);
-        return toResponses(List.of(conversation), false).get(0);
+        return toResponses(List.of(conversation), false, userId).get(0);
     }
 
     @Transactional(readOnly = true)
@@ -123,7 +124,7 @@ public class ConversationService {
         }
         // A single conversation: the preview is not trimmed, the client may
         // want the full text of the last message.
-        return toResponses(List.of(conversation), false).get(0);
+        return toResponses(List.of(conversation), false, userId).get(0);
     }
 
     @Transactional
@@ -146,15 +147,15 @@ public class ConversationService {
                             .orElseThrow(() -> new ResourceNotFoundException("User not found: " + memberId));
                     if (memberUser.isBot()) {
                         Bot memberBot = botRepository.findByBotUserIdWithUser(memberUser.getId()).orElse(null);
-                        if (memberBot != null && memberBot.isSystem()) {
-                            throw new IllegalArgumentException("System bot cannot be added to group conversations");
+                        if (memberBot != null && (memberBot.isSystem() || !memberBot.isAllowGroupInvite())) {
+                            throw new IllegalArgumentException("This bot cannot be added to group conversations");
                         }
                     }
                     addMember(conversation, memberUser, ConversationMemberRole.MEMBER);
                 }
             }
         }
-        return toResponses(List.of(conversation), false).get(0);
+        return toResponses(List.of(conversation), false, userId).get(0);
     }
 
     @Transactional
@@ -232,8 +233,8 @@ public class ConversationService {
                 User targetUser = userRepository.findById(targetUserId.trim()).orElse(null);
                 if (targetUser != null && targetUser.isBot()) {
                     Bot targetBot = botRepository.findByBotUserIdWithUser(targetUser.getId()).orElse(null);
-                    if (targetBot != null && targetBot.isSystem()) {
-                        throw new IllegalArgumentException("System bot cannot be added to group conversations");
+                    if (targetBot != null && (targetBot.isSystem() || !targetBot.isAllowGroupInvite())) {
+                        throw new IllegalArgumentException("This bot cannot be added to group conversations");
                     }
                     if (!isPrivilegedRole(actor.getRole())) {
                         throw new UnauthorizedException("Only group owners or admins can add a bot to a group");
@@ -449,9 +450,14 @@ public class ConversationService {
 
     /** Keeps the {@code hasNext} flag of the source slice. */
     private Slice<ConversationResponse> toResponseSlice(Slice<Conversation> conversations,
-                                                        boolean trimPreview) {
-        List<ConversationResponse> responses = toResponses(conversations.getContent(), trimPreview);
+                                                        boolean trimPreview,
+                                                        String viewerUserId) {
+        List<ConversationResponse> responses = toResponses(conversations.getContent(), trimPreview, viewerUserId);
         return new SliceImpl<>(responses, conversations.getPageable(), conversations.hasNext());
+    }
+
+    private List<ConversationResponse> toResponses(List<Conversation> conversations, boolean trimPreview) {
+        return toResponses(conversations, trimPreview, null);
     }
 
     /**
@@ -460,12 +466,14 @@ public class ConversationService {
      * <p>Before this was one query per conversation for the members, one
      * query per member for the user and one query per conversation for the
      * last message - roughly 140 statements for a page of 20 conversations.
-     * Now it is 3 statements in total (conversations, members, last messages).
+     * Now it is 3-4 statements in total (conversations, members, bots, last messages).
      *
      * @param trimPreview shorten the content of the last message (the chat list
      *                    only needs a preview)
      */
-    private List<ConversationResponse> toResponses(List<Conversation> conversations, boolean trimPreview) {
+    private List<ConversationResponse> toResponses(List<Conversation> conversations,
+                                                   boolean trimPreview,
+                                                   String viewerUserId) {
         if (conversations == null || conversations.isEmpty()) {
             return Collections.emptyList();
         }
@@ -476,11 +484,29 @@ public class ConversationService {
 
         // 1 query for every member of every conversation (user included).
         Map<String, List<ConversationMemberResponse>> membersByConversation = new LinkedHashMap<>();
+        Map<String, List<ConversationMember>> rawMembersByConversation = new LinkedHashMap<>();
+        List<String> botUserIds = new ArrayList<>();
         for (ConversationMember member :
                 conversationMemberRepository.findActiveMembersWithUser(conversationIds)) {
+            String convId = member.getConversation().getId();
             membersByConversation
-                    .computeIfAbsent(member.getConversation().getId(), key -> new ArrayList<>())
+                    .computeIfAbsent(convId, key -> new ArrayList<>())
                     .add(toMemberResponse(member));
+            rawMembersByConversation
+                    .computeIfAbsent(convId, key -> new ArrayList<>())
+                    .add(member);
+            if (member.getUser() != null && member.getUser().isBot()) {
+                botUserIds.add(member.getUser().getId());
+            }
+        }
+
+        Map<String, Bot> botsByBotUserId = new LinkedHashMap<>();
+        if (!botUserIds.isEmpty()) {
+            for (Bot b : botRepository.findByBotUserIdInWithUser(botUserIds)) {
+                if (b.getBotUser() != null) {
+                    botsByBotUserId.put(b.getBotUser().getId(), b);
+                }
+            }
         }
 
         // 1 query for the last message of every conversation.
@@ -506,8 +532,69 @@ public class ConversationService {
                                 : conversation.getStatus())
                         .requesterId(conversation.getRequesterId())
                         .backgroundTemplate(conversation.getBackgroundTemplate())
+                        .permissions(computeEffectivePermissions(
+                                conversation,
+                                rawMembersByConversation.getOrDefault(conversation.getId(), Collections.emptyList()),
+                                botsByBotUserId,
+                                viewerUserId))
                         .build())
                 .collect(Collectors.toList());
+    }
+
+    private ConversationPermissionsResponse computeEffectivePermissions(
+            Conversation conversation,
+            List<ConversationMember> members,
+            Map<String, Bot> botsByBotUserId,
+            String viewerUserId) {
+        boolean canSendMessages = true;
+        boolean canSendFiles = true;
+        boolean canSendVoice = true;
+        boolean canStartCalls = true;
+        boolean isBotConversation = false;
+
+        ConversationStatus convStatus = conversation.getStatus();
+        if (convStatus == ConversationStatus.REJECTED) {
+            canSendMessages = false;
+            canSendFiles = false;
+            canSendVoice = false;
+            canStartCalls = false;
+        } else if (convStatus == ConversationStatus.PENDING) {
+            canStartCalls = false;
+            if (viewerUserId != null && !viewerUserId.equals(conversation.getRequesterId())) {
+                canSendMessages = false;
+                canSendFiles = false;
+                canSendVoice = false;
+            }
+        }
+
+        for (ConversationMember m : members) {
+            if (viewerUserId != null && m.getUser() != null && viewerUserId.equals(m.getUser().getId())) {
+                canSendMessages &= m.isCanSendMessages();
+                canSendFiles &= m.isCanSendMedia();
+                canSendVoice &= m.isCanSendVoice();
+                canStartCalls &= m.isCanStartCalls();
+            }
+            if (m.getUser() != null && m.getUser().isBot()) {
+                isBotConversation = true;
+                Bot bot = botsByBotUserId.get(m.getUser().getId());
+                if (bot != null) {
+                    canStartCalls &= bot.isAllowCalls();
+                    canSendVoice &= bot.isAllowVoice();
+                    canSendFiles &= bot.isAllowFiles();
+                } else {
+                    canStartCalls = false;
+                    canSendVoice = false;
+                }
+            }
+        }
+
+        return ConversationPermissionsResponse.builder()
+                .canSendMessages(canSendMessages)
+                .canSendFiles(canSendFiles)
+                .canSendVoice(canSendVoice)
+                .canStartCalls(canStartCalls)
+                .isBotConversation(isBotConversation)
+                .build();
     }
 
     private ConversationMemberResponse toMemberResponse(ConversationMember member) {

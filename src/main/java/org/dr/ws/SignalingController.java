@@ -59,6 +59,7 @@ public class SignalingController {
             "CALL_TAKEOVER_RESULT",
             "CALL_ANSWER_REJECTED",
             "CALL_REJECTED_BUSY",
+            "CALL_REJECTED_PERMISSION",
             "CALL_MERGED_ACTIVE",
             "CALL_HEARTBEAT_EXPIRED",
             "CALL_STILL_ACTIVE"
@@ -72,6 +73,9 @@ public class SignalingController {
     private final CallPolicyService callPolicyService;
     private final CallSessionRegistry callSessionRegistry;
     private final PresenceService presenceService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.dr.repository.BotRepository botRepository;
     private final FcmService fcmService;
     private final MessageService messageService;
     private final ObjectMapper objectMapper;
@@ -278,6 +282,56 @@ public class SignalingController {
         String callType = payload.getOrDefault("callType", "AUDIO").toString();
         String sdpOffer = extractSdp(payload);
         String convId = payload.getOrDefault("conversationId", "").toString();
+
+        var targetUserOpt = userRepository.findById(receiverId);
+        if (targetUserOpt.isPresent() && targetUserOpt.get().isBot()) {
+            boolean allowed = botRepository != null && botRepository.findByBotUserIdWithUser(receiverId)
+                    .map(org.dr.model.Bot::isAllowCalls)
+                    .orElse(false);
+            if (!allowed) {
+                sendToSingleDevice(callerId, callerDeviceId, Map.of(
+                        "type", "CALL_REJECTED_PERMISSION",
+                        "reason", "BOT_CALLS_NOT_ALLOWED",
+                        "targetUserId", receiverId,
+                        "conversationId", convId
+                ));
+                return;
+            }
+        }
+        if (convId != null && !convId.isBlank()) {
+            boolean canCall = conversationMemberRepository.findByConversationIdAndUserId(convId, callerId)
+                    .map(ConversationMember::isCanStartCalls)
+                    .orElse(true);
+            if (!canCall) {
+                sendToSingleDevice(callerId, callerDeviceId, Map.of(
+                        "type", "CALL_REJECTED_PERMISSION",
+                        "reason", "CALL_PERMISSION_DENIED",
+                        "targetUserId", receiverId,
+                        "conversationId", convId
+                ));
+                return;
+            }
+        }
+
+        // Block calling in PENDING or REJECTED private conversations
+        String minId = callerId.compareTo(receiverId) < 0 ? callerId : receiverId;
+        String maxId = callerId.compareTo(receiverId) < 0 ? receiverId : callerId;
+        var convOpt = (convId != null && !convId.isBlank())
+                ? conversationRepository.findById(convId)
+                : conversationRepository.findByPrivateKey(minId + "_" + maxId);
+        if (convOpt.isPresent()) {
+            var convStatus = convOpt.get().getStatus();
+            if (convStatus == org.dr.model.enums.ConversationStatus.PENDING
+                    || convStatus == org.dr.model.enums.ConversationStatus.REJECTED) {
+                sendToSingleDevice(callerId, callerDeviceId, Map.of(
+                        "type", "CALL_REJECTED_PERMISSION",
+                        "reason", "CHAT_REQUEST_NOT_ACCEPTED",
+                        "targetUserId", receiverId,
+                        "conversationId", convId != null && !convId.isBlank() ? convId : convOpt.get().getId()
+                ));
+                return;
+            }
+        }
 
         InitiateCallResult result = callPolicyService.initiatePrivateCall(
                 callerId, callerDeviceId, receiverId, sdpOffer, callType);
@@ -622,6 +676,17 @@ public class SignalingController {
 
     private void handleGroupCallStarted(String callerId, String callerDeviceId, String conversationId,
                                          Map<String, Object> payload) {
+        boolean canCall = conversationMemberRepository.findByConversationIdAndUserId(conversationId, callerId)
+                .map(ConversationMember::isCanStartCalls)
+                .orElse(true);
+        if (!canCall) {
+            sendToSingleDevice(callerId, callerDeviceId, Map.of(
+                    "type", "CALL_REJECTED_PERMISSION",
+                    "reason", "CALL_PERMISSION_DENIED",
+                    "conversationId", conversationId
+            ));
+            return;
+        }
         String callType = payload.getOrDefault("callType", "AUDIO").toString();
 
         InitiateGroupCallResult result = callPolicyService.initiateGroupCall(

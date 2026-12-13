@@ -19,12 +19,13 @@ public record ConversationResponse(
         MessageResponse lastMessage,
         ConversationStatus status,
         String requesterId,
-        String backgroundTemplate
+        String backgroundTemplate,
+        ConversationPermissionsResponse permissions
 ) {
     public ConversationResponse(String id, ConversationType type, String name, String description,
             Instant createdAt, Instant lastMessageAt,
             List<ConversationMemberResponse> members, MessageResponse lastMessage) {
         this(id, type, name, description, createdAt, lastMessageAt, members, lastMessage,
-                ConversationStatus.ACCEPTED, null, null);
+                ConversationStatus.ACCEPTED, null, null, null);
     }
 }

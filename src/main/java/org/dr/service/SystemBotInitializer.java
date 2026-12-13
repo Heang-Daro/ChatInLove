@@ -100,6 +100,10 @@ public class SystemBotInitializer implements ApplicationRunner {
                 .autoReplyRules(new ArrayList<>())
                 .isActive(true)
                 .isSystem(true)
+                .allowCalls(false)
+                .allowVoice(false)
+                .allowFiles(false)
+                .allowGroupInvite(false)
                 .build();
         systemBot = botRepository.save(systemBot);
 

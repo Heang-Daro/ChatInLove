@@ -19,6 +19,10 @@ public record BotResponse(
         List<BotCommandDto> commands,
         List<BotAutoReplyRuleDto> autoReplyRules,
         boolean isActive,
+        boolean allowCalls,
+        boolean allowVoice,
+        boolean allowFiles,
+        boolean allowGroupInvite,
         Instant createdAt,
         Instant updatedAt
 ) {}

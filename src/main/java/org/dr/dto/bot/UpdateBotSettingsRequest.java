@@ -22,5 +22,20 @@ public record UpdateBotSettingsRequest(
 
         List<@Valid BotAutoReplyRuleDto> autoReplyRules,
 
-        Boolean isActive
-) {}
+        Boolean isActive,
+        Boolean allowCalls,
+        Boolean allowVoice,
+        Boolean allowFiles,
+        Boolean allowGroupInvite
+) {
+    public UpdateBotSettingsRequest(
+            String name,
+            String description,
+            String webhookUrl,
+            String webhookSecret,
+            List<BotCommandDto> commands,
+            List<BotAutoReplyRuleDto> autoReplyRules,
+            Boolean isActive) {
+        this(name, description, webhookUrl, webhookSecret, commands, autoReplyRules, isActive, null, null, null, null);
+    }
+}

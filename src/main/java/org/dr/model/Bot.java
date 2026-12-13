@@ -65,6 +65,22 @@ public class Bot {
     @Builder.Default
     private boolean isSystem = false;
 
+    @Column(name = "allow_calls", nullable = false)
+    @Builder.Default
+    private boolean allowCalls = false;
+
+    @Column(name = "allow_voice", nullable = false)
+    @Builder.Default
+    private boolean allowVoice = false;
+
+    @Column(name = "allow_files", nullable = false)
+    @Builder.Default
+    private boolean allowFiles = true;
+
+    @Column(name = "allow_group_invite", nullable = false)
+    @Builder.Default
+    private boolean allowGroupInvite = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

@@ -177,6 +177,18 @@ public class BotService {
         if (request.isActive() != null) {
             bot.setActive(request.isActive());
         }
+        if (request.allowCalls() != null) {
+            bot.setAllowCalls(request.allowCalls());
+        }
+        if (request.allowVoice() != null) {
+            bot.setAllowVoice(request.allowVoice());
+        }
+        if (request.allowFiles() != null) {
+            bot.setAllowFiles(request.allowFiles());
+        }
+        if (request.allowGroupInvite() != null) {
+            bot.setAllowGroupInvite(request.allowGroupInvite());
+        }
 
         bot = botRepository.save(bot);
         log.info("[BotPlatform] Updated settings for bot {} (active={}, hasWebhook={})",
@@ -340,6 +352,10 @@ public class BotService {
                 .commands(bot.getCommands() != null ? List.copyOf(bot.getCommands()) : List.of())
                 .autoReplyRules(bot.getAutoReplyRules() != null ? List.copyOf(bot.getAutoReplyRules()) : List.of())
                 .isActive(bot.isActive())
+                .allowCalls(bot.isAllowCalls())
+                .allowVoice(bot.isAllowVoice())
+                .allowFiles(bot.isAllowFiles())
+                .allowGroupInvite(bot.isAllowGroupInvite())
                 .createdAt(bot.getCreatedAt())
                 .updatedAt(bot.getUpdatedAt())
                 .build();

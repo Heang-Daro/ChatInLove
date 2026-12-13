@@ -18,6 +18,9 @@ public interface BotRepository extends JpaRepository<Bot, String> {
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botUser.id = :botUserId")
     Optional<Bot> findByBotUserIdWithUser(@Param("botUserId") String botUserId);
 
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.botUser.id IN :botUserIds")
+    List<Bot> findByBotUserIdInWithUser(@Param("botUserIds") List<String> botUserIds);
+
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.id = :botId")
     Optional<Bot> findByIdWithUser(@Param("botId") String botId);
 

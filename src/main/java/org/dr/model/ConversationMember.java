@@ -60,6 +60,10 @@ public class ConversationMember {
 
     @Builder.Default
     @Column(nullable = false)
+    private boolean canSendVoice = true;
+
+    @Builder.Default
+    @Column(nullable = false)
     private boolean canAddMembers = false;
 
     @Builder.Default
@@ -82,6 +86,7 @@ public class ConversationMember {
                 || targetRole == ConversationMemberRole.ADMIN;
         this.canSendMessages = true;
         this.canSendMedia = true;
+        this.canSendVoice = true;
         this.canStartCalls = true;
         this.canAddMembers = isPrivileged;
         this.canRemoveMembers = isPrivileged;

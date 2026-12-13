@@ -206,10 +206,14 @@ public class AuthenticationService {
         String effectiveShareToken = (user.getShareToken() != null && !user.getShareToken().isBlank())
                 ? user.getShareToken()
                 : user.getUsername();
+        String effectivePlan = (user.getPlanTier() == org.dr.model.enums.PlanTier.PREMIUM
+                && (user.getPlanExpiresAt() == null || user.getPlanExpiresAt().isAfter(Instant.now())))
+                ? org.dr.model.enums.PlanTier.PREMIUM.name()
+                : org.dr.model.enums.PlanTier.FREE.name();
         return new UserResponse(user.getId(), user.getEmail(), user.getUsername(),
                 user.getProfileImageUrl(), user.getForegroundImageUrl(),
                 user.isBot(), effectiveShareToken, user.getDisplayName(), user.getBio(),
-                user.getPreferredLanguage());
+                user.getPreferredLanguage(), effectivePlan, user.getPlanExpiresAt());
     }
 
     // -------------------------------------------------------------------------

@@ -21,13 +21,20 @@ public record BotWebhookUpdatePayload(
             String conversationId,
             WebhookSender sender,
             String text,
+            String messageType,
+            String fileUrl,
+            String fileName,
+            String mimeType,
+            Long fileSize,
             String callbackData,
             Instant sentAt
     ) {}
 
     @Builder
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record WebhookSender(
             String id,
-            String name
+            String name,
+            String plan
     ) {}
 }

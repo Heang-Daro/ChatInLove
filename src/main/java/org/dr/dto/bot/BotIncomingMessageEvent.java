@@ -18,7 +18,28 @@ public record BotIncomingMessageEvent(
         String botUserId,
         String senderId,
         String senderName,
+        String senderPlan,
         String text,
+        String messageType,
+        String fileUrl,
+        String fileName,
+        String mimeType,
+        Long fileSize,
         String callbackData,
         Instant sentAt
-) {}
+) {
+    /** Backwards-compatible constructor without media/plan fields. */
+    public BotIncomingMessageEvent(
+            String messageId,
+            String conversationId,
+            ConversationType conversationType,
+            String botUserId,
+            String senderId,
+            String senderName,
+            String text,
+            String callbackData,
+            Instant sentAt) {
+        this(messageId, conversationId, conversationType, botUserId, senderId, senderName,
+                null, text, "TEXT", null, null, null, null, callbackData, sentAt);
+    }
+}

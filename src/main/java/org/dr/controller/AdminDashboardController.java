@@ -1,15 +1,21 @@
 package org.dr.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.dr.dto.request.UpdateUserPlanRequest;
 import org.dr.model.User;
 import org.dr.service.AdminDashboardService;
+import org.dr.service.BotEntitlementService;
 import org.dr.service.SocSecurityService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +33,7 @@ public class AdminDashboardController {
 
     private final AdminDashboardService adminDashboardService;
     private final SocSecurityService socSecurityService;
+    private final BotEntitlementService botEntitlementService;
 
     @GetMapping("/overview")
     public ResponseEntity<Map<String, Object>> getOverview(
@@ -77,6 +84,22 @@ public class AdminDashboardController {
         ResponseEntity<Object> guard = checkAdmin(principal, request);
         if (guard != null) return guard;
         return ResponseEntity.ok(adminDashboardService.getChartStats());
+    }
+
+    @PatchMapping("/users/{userId}/plan")
+    public ResponseEntity<Object> updateUserPlan(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String userId,
+            @Valid @RequestBody UpdateUserPlanRequest body) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        User updated = botEntitlementService.updateUserPlan(userId, body.planTier(), body.planExpiresAt());
+        return ResponseEntity.ok(Map.of(
+                "userId", updated.getId(),
+                "planTier", updated.getPlanTier().name(),
+                "planExpiresAt", updated.getPlanExpiresAt() != null ? updated.getPlanExpiresAt().toString() : ""
+        ));
     }
 
     private ResponseEntity<Object> checkAdmin(User principal, HttpServletRequest request) {

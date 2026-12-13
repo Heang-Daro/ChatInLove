@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.dr.model.enums.PlanTier;
 import org.dr.model.enums.UserRole;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -85,6 +86,14 @@ public class User implements UserDetails {
 
     @Column(name = "preferred_language", length = 16)
     private String preferredLanguage;
+
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    @Column(name = "plan_tier", nullable = false, length = 16)
+    private PlanTier planTier = PlanTier.FREE;
+
+    @Column(name = "plan_expires_at")
+    private Instant planExpiresAt;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;

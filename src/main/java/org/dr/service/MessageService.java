@@ -283,6 +283,17 @@ public class MessageService {
                     if (isGroup && !isSlashCommand && !hasCallbackData) {
                         continue;
                     }
+                    String senderPlan = (sender.getPlanTier() == org.dr.model.enums.PlanTier.PREMIUM
+                            && (sender.getPlanExpiresAt() == null || sender.getPlanExpiresAt().isAfter(Instant.now())))
+                            ? org.dr.model.enums.PlanTier.PREMIUM.name()
+                            : org.dr.model.enums.PlanTier.FREE.name();
+                    String eventFileUrl = extractInboundFileUrl(msgType, storedContent, metadata);
+                    String eventFileName = extractMetadataString(metadata, "fileName", "originalName");
+                    String eventMimeType = extractMetadataString(metadata, "mimeType", "contentType");
+                    Long eventFileSize = extractMetadataLong(metadata, "fileSize", "size");
+                    String eventText = msgType == MessageType.TEXT
+                            ? storedContent
+                            : extractMetadataString(metadata, "caption", null);
                     eventPublisher.publishEvent(BotIncomingMessageEvent.builder()
                             .messageId(message.getId())
                             .conversationId(conversationId)
@@ -290,7 +301,13 @@ public class MessageService {
                             .botUserId(member.getUser().getId())
                             .senderId(senderId)
                             .senderName(sender.getUsername())
-                            .text(storedContent)
+                            .senderPlan(senderPlan)
+                            .text(eventText)
+                            .messageType(msgType.name())
+                            .fileUrl(eventFileUrl)
+                            .fileName(eventFileName)
+                            .mimeType(eventMimeType)
+                            .fileSize(eventFileSize)
                             .callbackData(callbackData)
                             .sentAt(message.getCreatedAt())
                             .build());
@@ -465,6 +482,23 @@ public class MessageService {
                                                      String chatId,
                                                      String text,
                                                      List<List<InlineKeyboardButtonDto>> buttons) {
+        return sendBotMessageFromGateway(botUserId, chatId, text, buttons, MessageType.TEXT, null, null, null, null);
+    }
+
+    /**
+     * Sends a text, image, or file message from a bot via the external Gateway API
+     * after enforcing the unsolicited message rule.
+     */
+    @Transactional
+    public MessageResponse sendBotMessageFromGateway(String botUserId,
+                                                     String chatId,
+                                                     String text,
+                                                     List<List<InlineKeyboardButtonDto>> buttons,
+                                                     MessageType messageType,
+                                                     String mediaUrl,
+                                                     String fileName,
+                                                     String mimeType,
+                                                     Long fileSize) {
         if (chatId == null || chatId.isBlank()) {
             throw new IllegalArgumentException("chatId is required");
         }
@@ -509,7 +543,8 @@ public class MessageService {
             throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
         }
 
-        return sendBotMessage(botUserId, trimmedChatId, text, buttons);
+        return sendBotMediaOrTextExcludingDevice(
+                botUserId, trimmedChatId, text, buttons, messageType, mediaUrl, fileName, mimeType, fileSize, null);
     }
 
     /**
@@ -534,11 +569,26 @@ public class MessageService {
                                                          String text,
                                                          List<List<InlineKeyboardButtonDto>> buttons,
                                                          String excludedDeviceSessionId) {
+        return sendBotMediaOrTextExcludingDevice(
+                botUserId, chatId, text, buttons, MessageType.TEXT, null, null, null, null, excludedDeviceSessionId);
+    }
+
+    private MessageResponse sendBotMediaOrTextExcludingDevice(String botUserId,
+                                                              String chatId,
+                                                              String text,
+                                                              List<List<InlineKeyboardButtonDto>> buttons,
+                                                              MessageType messageType,
+                                                              String mediaUrl,
+                                                              String fileName,
+                                                              String mimeType,
+                                                              Long fileSize,
+                                                              String excludedDeviceSessionId) {
         if (chatId == null || chatId.isBlank()) {
             throw new IllegalArgumentException("chatId is required");
         }
-        if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException("text is required");
+        boolean hasMedia = mediaUrl != null && !mediaUrl.isBlank();
+        if (!hasMedia && (text == null || text.isBlank())) {
+            throw new IllegalArgumentException("text or mediaUrl is required");
         }
         User botUser = userRepository.findById(botUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bot user not found"));
@@ -561,10 +611,23 @@ public class MessageService {
             throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
         }
 
+        MessageType resolvedType = hasMedia
+                ? (messageType != null && messageType != MessageType.TEXT ? messageType : MessageType.FILE)
+                : MessageType.TEXT;
+        String storedContent = hasMedia ? mediaUrl.trim() : text;
+
         Map<String, Object> metadata = null;
         if (buttons != null && !buttons.isEmpty()) {
             metadata = new LinkedHashMap<>();
             metadata.put("buttons", buttons);
+        }
+        if (hasMedia) {
+            if (metadata == null) metadata = new LinkedHashMap<>();
+            metadata.put("fileUrl", mediaUrl.trim());
+            if (text != null && !text.isBlank()) metadata.put("caption", text);
+            if (fileName != null && !fileName.isBlank()) metadata.put("fileName", fileName.trim());
+            if (mimeType != null && !mimeType.isBlank()) metadata.put("mimeType", mimeType.trim());
+            if (fileSize != null && fileSize >= 0) metadata.put("fileSize", fileSize);
         }
         if (excludedDeviceSessionId != null && !excludedDeviceSessionId.isBlank()) {
             if (metadata == null) {
@@ -574,8 +637,8 @@ public class MessageService {
         }
 
         SendMessageRequest req = new SendMessageRequest(
-                text,
-                MessageType.TEXT,
+                storedContent,
+                resolvedType,
                 false,
                 null,
                 null,
@@ -584,6 +647,39 @@ public class MessageService {
                 null
         );
         return sendMessageInternal(targetConversationId, botUserId, req, excludedDeviceSessionId);
+    }
+
+    private static String extractInboundFileUrl(MessageType msgType, String storedContent, Map<String, Object> metadata) {
+        if (msgType == null || msgType == MessageType.TEXT) {
+            return null;
+        }
+        String fromMeta = extractMetadataString(metadata, "fileUrl", "url");
+        if (fromMeta != null) {
+            return fromMeta;
+        }
+        return (storedContent != null && !storedContent.isBlank()) ? storedContent.trim() : null;
+    }
+
+    private static String extractMetadataString(Map<String, Object> metadata, String primaryKey, String fallbackKey) {
+        if (metadata == null) return null;
+        Object v = metadata.get(primaryKey);
+        if (v instanceof String s && !s.isBlank()) return s.trim();
+        if (fallbackKey != null) {
+            Object fb = metadata.get(fallbackKey);
+            if (fb instanceof String s2 && !s2.isBlank()) return s2.trim();
+        }
+        return null;
+    }
+
+    private static Long extractMetadataLong(Map<String, Object> metadata, String primaryKey, String fallbackKey) {
+        if (metadata == null) return null;
+        Object v = metadata.get(primaryKey);
+        if (v instanceof Number n) return n.longValue();
+        if (fallbackKey != null) {
+            Object fb = metadata.get(fallbackKey);
+            if (fb instanceof Number n2) return n2.longValue();
+        }
+        return null;
     }
 
     private Map<String, Object> buildMessageMetadata(SendMessageRequest request) {

@@ -52,10 +52,12 @@ public class ConversationController {
     @GetMapping
     public ResponseEntity<Slice<ConversationResponse>> getConversations(
             @AuthenticationPrincipal User user,
+            jakarta.servlet.http.HttpServletRequest request,
             @RequestParam(required = false) String since,
             @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(
-                conversationService.getUserConversations(user.getId(), pageable, parseSince(since)));
+                conversationService.getUserConversations(
+                        user.getId(), pageable, parseSince(since), extractSessionId(request)));
     }
 
     /**
@@ -107,8 +109,9 @@ public class ConversationController {
 
     @GetMapping("/{id}")
     public ResponseEntity<ConversationResponse> getConversation(@PathVariable String id,
-            @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(conversationService.getConversation(id, user.getId()));
+            @AuthenticationPrincipal User user,
+            jakarta.servlet.http.HttpServletRequest request) {
+        return ResponseEntity.ok(conversationService.getConversation(id, user.getId(), extractSessionId(request)));
     }
 
     @RequestMapping(value = "/{id}/background", method = {RequestMethod.PATCH, RequestMethod.PUT})

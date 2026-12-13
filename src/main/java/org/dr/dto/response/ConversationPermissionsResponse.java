@@ -12,5 +12,15 @@ public record ConversationPermissionsResponse(
         boolean canSendFiles,
         boolean canSendVoice,
         boolean canStartCalls,
-        boolean isBotConversation
-) {}
+        boolean isBotConversation,
+        boolean isOfficial
+) {
+    public ConversationPermissionsResponse(
+            boolean canSendMessages,
+            boolean canSendFiles,
+            boolean canSendVoice,
+            boolean canStartCalls,
+            boolean isBotConversation) {
+        this(canSendMessages, canSendFiles, canSendVoice, canStartCalls, isBotConversation, false);
+    }
+}

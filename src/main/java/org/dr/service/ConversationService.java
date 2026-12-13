@@ -84,10 +84,16 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public Slice<ConversationResponse> getUserConversations(String userId, Pageable pageable,
                                                              Instant since) {
+        return getUserConversations(userId, pageable, since, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<ConversationResponse> getUserConversations(String userId, Pageable pageable,
+                                                             Instant since, String viewerDeviceSessionId) {
         Slice<Conversation> conversations = (since != null)
                 ? conversationRepository.findActiveConversationsForUserChangedSince(userId, since, pageable)
                 : conversationRepository.findActiveConversationsForUser(userId, pageable);
-        return toResponseSlice(conversations, true, userId);
+        return toResponseSlice(conversations, true, userId, viewerDeviceSessionId);
     }
 
     @Transactional(readOnly = true)
@@ -114,6 +120,11 @@ public class ConversationService {
 
     @Transactional(readOnly = true)
     public ConversationResponse getConversation(String conversationId, String userId) {
+        return getConversation(conversationId, userId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ConversationResponse getConversation(String conversationId, String userId, String viewerDeviceSessionId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
         if (!conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(conversationId, userId)) {
@@ -128,7 +139,7 @@ public class ConversationService {
         }
         // A single conversation: the preview is not trimmed, the client may
         // want the full text of the last message.
-        return toResponses(List.of(conversation), false, userId).get(0);
+        return toResponses(List.of(conversation), false, userId, viewerDeviceSessionId).get(0);
     }
 
     @Transactional
@@ -460,8 +471,22 @@ public class ConversationService {
     private Slice<ConversationResponse> toResponseSlice(Slice<Conversation> conversations,
                                                         boolean trimPreview,
                                                         String viewerUserId) {
-        List<ConversationResponse> responses = toResponses(conversations.getContent(), trimPreview, viewerUserId);
+        return toResponseSlice(conversations, trimPreview, viewerUserId, null);
+    }
+
+    private Slice<ConversationResponse> toResponseSlice(Slice<Conversation> conversations,
+                                                        boolean trimPreview,
+                                                        String viewerUserId,
+                                                        String viewerDeviceSessionId) {
+        List<ConversationResponse> responses = toResponses(
+                conversations.getContent(), trimPreview, viewerUserId, viewerDeviceSessionId);
         return new SliceImpl<>(responses, conversations.getPageable(), conversations.hasNext());
+    }
+
+    private List<ConversationResponse> toResponses(List<Conversation> conversations,
+                                                   boolean trimPreview,
+                                                   String viewerUserId) {
+        return toResponses(conversations, trimPreview, viewerUserId, null);
     }
 
     private List<ConversationResponse> toResponses(List<Conversation> conversations, boolean trimPreview) {
@@ -481,7 +506,8 @@ public class ConversationService {
      */
     private List<ConversationResponse> toResponses(List<Conversation> conversations,
                                                    boolean trimPreview,
-                                                   String viewerUserId) {
+                                                   String viewerUserId,
+                                                   String viewerDeviceSessionId) {
         if (conversations == null || conversations.isEmpty()) {
             return Collections.emptyList();
         }
@@ -520,6 +546,11 @@ public class ConversationService {
         // 1 query for the last message of every conversation.
         Map<String, MessageResponse> lastMessageByConversation = new LinkedHashMap<>();
         for (Message message : messageRepository.findLastMessagesOfConversations(conversationIds)) {
+            if (viewerDeviceSessionId != null && !viewerDeviceSessionId.isBlank()
+                    && message.getMetadata() != null
+                    && viewerDeviceSessionId.equals(message.getMetadata().get("excludeDeviceSessionId"))) {
+                continue;
+            }
             lastMessageByConversation.putIfAbsent(
                     message.getConversation().getId(),
                     toMessageResponse(message, trimPreview));

@@ -34,7 +34,7 @@ A production-ready **Spring Boot 3** backend for a full-featured chat applicatio
 - Automatic token cleanup on expiry
 
 ✅ **System Notifications, Bot Platform & SOC**
-- **Official `In Love` System Notification Account (`@in_love`)**: Auto-provisioned read-only conversation (`InLoveOfficialBotInitializer` + `SystemNotificationService`) with the In Love logo (`/dashboard/assets/app-icon-512.png`) that sends login security alerts to existing devices while hiding/excluding those alerts from the newly logged-in `DeviceSession` (and enforcing a 24-hour trust period before a new device can terminate older sessions)
+- **Official `In Love` System Notification Account (`@in_love`)**: Auto-provisioned read-only conversation (`InLoveOfficialBotInitializer` + `SystemNotificationService`) with the In Love logo (`/dashboard/assets/inlove-official-512.png`) that sends login security alerts to existing devices while hiding/excluding those alerts from the newly logged-in `DeviceSession` (and enforcing a 24-hour trust period before a new device can terminate older sessions)
 - **Native `@system_bot` SOC Console**: Auto-provisioned (`SystemBotInitializer`) with Command Pattern (`org.dr.service.socbot.SocBotCommand`) for `/status`, `/soc`, `/blocked`, `/attackers`, `/ban`, `/unban`, `/purge`
 - **Conversation Permissions & Bot Capabilities**: Server-enforced `ConversationPermissionPolicy` (`allowCalls`, `allowVoice`, `allowFiles`, `allowGroupInvite`, `allowUserMessages`) plus `CALL_REJECTED_PERMISSION` blocking on `PENDING`/`REJECTED` private chat requests
 - **Modular SOLID Architecture**: Focused packages for `service/policy/`, `service/socbot/`, `service/export/`, `service/security/`, `service/call/`, `ws/signal/`, and `static/dashboard/js/views/database/`

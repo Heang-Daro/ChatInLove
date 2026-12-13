@@ -28,15 +28,16 @@ import java.util.UUID;
 @Slf4j
 public class InLoveOfficialBotInitializer implements ApplicationRunner {
 
-    public static final String OFFICIAL_USERNAME = "in_love";
+    public static final String OFFICIAL_USERNAME = "In Love";
+    public static final String OFFICIAL_LEGACY_USERNAME = "in_love";
     public static final String OFFICIAL_DISPLAY_NAME = "In Love";
-    public static final String DEFAULT_LOGO_URL = "/dashboard/assets/app-icon-512.png";
+    public static final String DEFAULT_LOGO_URL = "/dashboard/assets/inlove-official-512.png";
 
     private final BotRepository botRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${app.bots.official-logo-url:/dashboard/assets/app-icon-512.png}")
+    @Value("${app.bots.official-logo-url:/dashboard/assets/inlove-official-512.png}")
     private String officialLogoUrl = DEFAULT_LOGO_URL;
 
     @Override
@@ -72,8 +73,12 @@ public class InLoveOfficialBotInitializer implements ApplicationRunner {
                 changed = true;
             }
             User u = bot.getBotUser();
-            if (u != null && !logo.equals(u.getProfileImageUrl())) {
+            if (u != null && (!OFFICIAL_USERNAME.equals(u.getUsername())
+                    || !logo.equals(u.getProfileImageUrl())
+                    || !OFFICIAL_DISPLAY_NAME.equals(u.getDisplayName()))) {
+                u.setUsername(OFFICIAL_USERNAME);
                 u.setProfileImageUrl(logo);
+                u.setDisplayName(OFFICIAL_DISPLAY_NAME);
                 userRepository.save(u);
             }
             if (changed) {
@@ -82,8 +87,8 @@ public class InLoveOfficialBotInitializer implements ApplicationRunner {
             return bot;
         }
 
-        String username = OFFICIAL_USERNAME.toLowerCase(Locale.ROOT);
-        Optional<Bot> byUsername = botRepository.findByBotUsernameIgnoreCase(username);
+        Optional<Bot> byUsername = botRepository.findByBotUsernameIgnoreCase(OFFICIAL_USERNAME)
+                .or(() -> botRepository.findByBotUsernameIgnoreCase(OFFICIAL_LEGACY_USERNAME));
         if (byUsername.isPresent()) {
             Bot bot = byUsername.get();
             bot.setOfficial(true);
@@ -97,29 +102,37 @@ public class InLoveOfficialBotInitializer implements ApplicationRunner {
             User u = bot.getBotUser();
             if (u != null) {
                 u.setBot(true);
+                u.setUsername(OFFICIAL_USERNAME);
+                u.setDisplayName(OFFICIAL_DISPLAY_NAME);
                 u.setProfileImageUrl(logo);
                 userRepository.save(u);
             }
             bot = botRepository.save(bot);
-            log.info("[OfficialBot] Promoted @{} to official In Love system notification account", username);
+            log.info("[OfficialBot] Promoted {} to official In Love system notification account", OFFICIAL_USERNAME);
             return bot;
         }
 
-        String syntheticEmail = username + "@system.inlove.local";
-        User botUser = userRepository.findFirstByUsernameIgnoreCase(username)
+        String syntheticEmail = OFFICIAL_LEGACY_USERNAME + "@system.inlove.local";
+        User botUser = userRepository.findFirstByUsernameIgnoreCase(OFFICIAL_USERNAME)
+                .or(() -> userRepository.findFirstByUsernameIgnoreCase(OFFICIAL_LEGACY_USERNAME))
                 .or(() -> userRepository.findByEmail(syntheticEmail))
                 .orElseGet(() -> userRepository.save(User.builder()
-                        .username(username)
+                        .username(OFFICIAL_USERNAME)
                         .email(syntheticEmail)
                         .passwordHash(passwordEncoder.encode(UUID.randomUUID().toString()))
                         .role(UserRole.USER)
                         .authProvider("SYSTEM")
                         .isBot(true)
+                        .displayName(OFFICIAL_DISPLAY_NAME)
                         .profileImageUrl(logo)
                         .build()));
 
-        if (!botUser.isBot() || !logo.equals(botUser.getProfileImageUrl())) {
+        if (!botUser.isBot() || !OFFICIAL_USERNAME.equals(botUser.getUsername())
+                || !logo.equals(botUser.getProfileImageUrl())
+                || !OFFICIAL_DISPLAY_NAME.equals(botUser.getDisplayName())) {
             botUser.setBot(true);
+            botUser.setUsername(OFFICIAL_USERNAME);
+            botUser.setDisplayName(OFFICIAL_DISPLAY_NAME);
             botUser.setProfileImageUrl(logo);
             botUser = userRepository.save(botUser);
         }

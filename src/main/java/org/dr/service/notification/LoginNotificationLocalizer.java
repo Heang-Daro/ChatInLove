@@ -16,7 +16,7 @@ public final class LoginNotificationLocalizer {
 
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm");
 
-    public record LocalizedLoginAlert(String message, String logoutButtonLabel) {}
+    public record LocalizedLoginAlert(String message, String confirmButtonLabel, String logoutButtonLabel) {}
 
     private record Template(
             String title,
@@ -29,6 +29,7 @@ public final class LoginNotificationLocalizer {
             String methodApple,
             String footerSafe,
             String footerAlert,
+            String confirmButtonLabel,
             String logoutButtonLabel
     ) {}
 
@@ -63,7 +64,7 @@ public final class LoginNotificationLocalizer {
         sb.append(t.footerSafe()).append("\n");
         sb.append(t.footerAlert());
 
-        return new LocalizedLoginAlert(sb.toString(), t.logoutButtonLabel());
+        return new LocalizedLoginAlert(sb.toString(), t.confirmButtonLabel(), t.logoutButtonLabel());
     }
 
     private static String formatMethod(String provider, Template t) {
@@ -117,9 +118,10 @@ public final class LoginNotificationLocalizer {
                 "Password",
                 "Google",
                 "Apple",
-                "If this was you, you don't need to do anything.",
-                "If this wasn't you, tap below to log out that device and change your password right away.",
-                "🚫 Wasn't me — Log out this device"
+                "If this was you, you can confirm below or ignore this message.",
+                "If this wasn't you, tap \"Not me\" to log out that device and change your password right away.",
+                "✅ Yes, it's me",
+                "🚫 Not me"
         ));
 
         map.put(SupportedLanguage.KM, new Template(
@@ -131,9 +133,10 @@ public final class LoginNotificationLocalizer {
                 "ពាក្យសម្ងាត់",
                 "Google",
                 "Apple",
-                "ប្រសិនបើនេះជាអ្នក សូមមិនបាច់ធ្វើអ្វីឡើយ។",
-                "ប្រសិនបើមិនមែនជាអ្នកទេ សូមចុចប៊ូតុងខាងក្រោមដើម្បីបិទឧបករណ៍នោះចេញ និងប្តូរពាក្យសម្ងាត់ភ្លាម!",
-                "🚫 មិនមែនខ្ញុំទេ — បិទឧបករណ៍នេះ"
+                "ប្រសិនបើនេះជាអ្នក សូមចុច \"ជាខ្ញុំ\" ឬមិនបាច់ធ្វើអ្វីឡើយ។",
+                "ប្រសិនបើមិនមែនជាអ្នកទេ សូមចុច \"មិនមែនខ្ញុំទេ\" ដើម្បីបិទឧបករណ៍នោះចេញ និងប្តូរពាក្យសម្ងាត់ភ្លាម!",
+                "✅ បាទ/ចាស ជាខ្ញុំ",
+                "🚫 មិនមែនខ្ញុំទេ"
         ));
 
         map.put(SupportedLanguage.ZH, new Template(
@@ -145,9 +148,10 @@ public final class LoginNotificationLocalizer {
                 "密码",
                 "Google",
                 "Apple",
-                "如果是您本人操作，无需采取任何措施。",
-                "如果不是您本人操作，请立即点击下方按钮退出该设备并修改密码。",
-                "🚫 不是我 — 退出该设备"
+                "如果是您本人操作，可点击确认或忽略此消息。",
+                "如果不是您本人操作，请立即点击“不是我”退出该设备并修改密码。",
+                "✅ 是我本人",
+                "🚫 不是我"
         ));
 
         map.put(SupportedLanguage.VI, new Template(
@@ -159,9 +163,10 @@ public final class LoginNotificationLocalizer {
                 "Mật khẩu",
                 "Google",
                 "Apple",
-                "Nếu đây là bạn, bạn không cần làm gì cả.",
-                "Nếu không phải bạn, hãy nhấn nút bên dưới để đăng xuất thiết bị đó và đổi mật khẩu ngay lập tức.",
-                "🚫 Không phải tôi — Đăng xuất thiết bị này"
+                "Nếu đây là bạn, hãy nhấn xác nhận hoặc bỏ qua tin nhắn này.",
+                "Nếu không phải bạn, hãy nhấn \"Không phải tôi\" để đăng xuất thiết bị đó và đổi mật khẩu ngay.",
+                "✅ Đúng là tôi",
+                "🚫 Không phải tôi"
         ));
 
         map.put(SupportedLanguage.JA, new Template(
@@ -173,9 +178,10 @@ public final class LoginNotificationLocalizer {
                 "パスワード",
                 "Google",
                 "Apple",
-                "ご本人の操作であれば、対応は不要です。",
-                "お心当たりがない場合は、下のボタンからその端末をログアウトし、すぐにパスワードを変更してください。",
-                "🚫 心当たりがない — この端末をログアウト"
+                "ご本人の操作であれば、確認を押すかこのまま無視して問題ありません。",
+                "お心当たりがない場合は「心当たりがない」を押してその端末をログアウトし、すぐにパスワードを変更してください。",
+                "✅ 本人です",
+                "🚫 心当たりがない"
         ));
 
         map.put(SupportedLanguage.KO, new Template(
@@ -187,9 +193,10 @@ public final class LoginNotificationLocalizer {
                 "비밀번호",
                 "Google",
                 "Apple",
-                "본인이 로그인한 것이 맞다면 별도 조치가 필요하지 않습니다.",
-                "본인이 아니라면 아래 버튼을 눌러 해당 기기를 로그아웃하고 즉시 비밀번호를 변경하세요.",
-                "🚫 본인이 아님 — 이 기기 로그아웃"
+                "본인이 로그인한 것이 맞다면 확인을 누르거나 무시하셔도 됩니다.",
+                "본인이 아니라면 \"본인이 아님\"을 눌러 해당 기기를 로그아웃하고 즉시 비밀번호를 변경하세요.",
+                "✅ 본인입니다",
+                "🚫 본인이 아님"
         ));
 
         map.put(SupportedLanguage.FR, new Template(
@@ -201,9 +208,10 @@ public final class LoginNotificationLocalizer {
                 "Mot de passe",
                 "Google",
                 "Apple",
-                "Si c'était vous, aucune action n'est requise.",
-                "Si ce n'était pas vous, appuyez ci-dessous pour déconnecter cet appareil et changez votre mot de passe immédiatement.",
-                "🚫 Ce n'était pas moi — Déconnecter"
+                "Si c'était vous, vous pouvez confirmer ci-dessous ou ignorer ce message.",
+                "Si ce n'était pas vous, appuyez sur « Ce n'est pas moi » pour déconnecter cet appareil et changez votre mot de passe.",
+                "✅ Oui, c'est moi",
+                "🚫 Ce n'est pas moi"
         ));
 
         map.put(SupportedLanguage.ES, new Template(
@@ -215,9 +223,10 @@ public final class LoginNotificationLocalizer {
                 "Contraseña",
                 "Google",
                 "Apple",
-                "Si fuiste tú, no necesitas hacer nada.",
-                "Si no fuiste tú, pulsa abajo para cerrar sesión en ese dispositivo y cambia tu contraseña de inmediato.",
-                "🚫 No fui yo — Cerrar sesión"
+                "Si fuiste tú, puedes confirmarlo abajo o ignorar este mensaje.",
+                "Si no fuiste tú, pulsa \"No fui yo\" para cerrar sesión en ese dispositivo y cambia tu contraseña de inmediato.",
+                "✅ Sí, fui yo",
+                "🚫 No fui yo"
         ));
 
         return map;

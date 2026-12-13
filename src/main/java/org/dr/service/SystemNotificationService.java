@@ -73,8 +73,11 @@ public class SystemNotificationService {
 
         SupportedLanguage language = resolveUserLanguage(event);
         LoginNotificationLocalizer.LocalizedLoginAlert alert = LoginNotificationLocalizer.format(event, language);
-        List<List<InlineKeyboardButtonDto>> buttons =
-                buildActionButtons(event.deviceSessionId(), alert.logoutButtonLabel());
+        List<List<InlineKeyboardButtonDto>> buttons = buildActionButtons(
+                event.deviceSessionId(),
+                alert.confirmButtonLabel(),
+                alert.logoutButtonLabel()
+        );
 
         try {
             messageService.sendBotMessageExcludingDevice(
@@ -108,12 +111,14 @@ public class SystemNotificationService {
         return LoginNotificationLocalizer.format(event, language).message();
     }
 
-    private static List<List<InlineKeyboardButtonDto>> buildActionButtons(String deviceSessionId, String buttonLabel) {
+    private static List<List<InlineKeyboardButtonDto>> buildActionButtons(
+            String deviceSessionId, String confirmLabel, String logoutLabel) {
         if (deviceSessionId == null || deviceSessionId.isBlank()) {
             return null;
         }
         return List.of(List.of(
-                new InlineKeyboardButtonDto(buttonLabel, "revoke_session:" + deviceSessionId)
+                new InlineKeyboardButtonDto(confirmLabel, "confirm_login:" + deviceSessionId),
+                new InlineKeyboardButtonDto(logoutLabel, "revoke_session:" + deviceSessionId)
         ));
     }
 }

@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dr.dto.request.DeviceLocationRequest;
 import org.dr.dto.response.DeviceSessionResponse;
 import org.dr.exception.ResourceNotFoundException;
+import org.dr.exception.UnauthorizedException;
 import org.dr.model.DeviceSession;
 import org.dr.model.User;
 import org.dr.repository.DeviceSessionRepository;
@@ -60,16 +61,40 @@ public class DeviceSessionService {
                 .toList();
     }
 
+    private static final java.time.Duration NEW_DEVICE_TRUST_AGE = java.time.Duration.ofHours(24);
+
     /**
      * Revoke a specific device session
      */
     @Transactional
     public void revokeDeviceSession(String userId, String sessionId) {
+        revokeDeviceSession(userId, sessionId, null);
+    }
+
+    /**
+     * Revoke a specific device session, enforcing a 24-hour trust period so a newly
+     * logged-in device cannot terminate older trusted sessions.
+     */
+    @Transactional
+    public void revokeDeviceSession(String userId, String sessionId, String callerSessionId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         var session = deviceSessionRepository.findByUserAndIdAndRevokedFalse(user, sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Device session not found"));
+
+        if (callerSessionId != null && !callerSessionId.isBlank() && !callerSessionId.equals(sessionId)) {
+            DeviceSession callerSession = deviceSessionRepository.findByUserAndIdAndRevokedFalse(user, callerSessionId)
+                    .orElse(null);
+            if (callerSession != null
+                    && callerSession.getCreatedAt() != null
+                    && session.getCreatedAt() != null
+                    && callerSession.getCreatedAt().isAfter(session.getCreatedAt())
+                    && callerSession.getCreatedAt().isAfter(Instant.now().minus(NEW_DEVICE_TRUST_AGE))) {
+                throw new UnauthorizedException(
+                        "New devices must wait 24 hours before terminating older trusted sessions");
+            }
+        }
 
         session.setRevoked(true);
         deviceSessionRepository.save(session);

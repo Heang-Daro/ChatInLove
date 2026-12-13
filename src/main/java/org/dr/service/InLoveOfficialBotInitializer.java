@@ -30,13 +30,13 @@ public class InLoveOfficialBotInitializer implements ApplicationRunner {
 
     public static final String OFFICIAL_USERNAME = "in_love";
     public static final String OFFICIAL_DISPLAY_NAME = "In Love";
-    public static final String DEFAULT_LOGO_URL = "/dashboard/assets/inlove-logo.png";
+    public static final String DEFAULT_LOGO_URL = "/dashboard/assets/app-icon-512.png";
 
     private final BotRepository botRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${app.bots.official-logo-url:/dashboard/assets/inlove-logo.png}")
+    @Value("${app.bots.official-logo-url:/dashboard/assets/app-icon-512.png}")
     private String officialLogoUrl = DEFAULT_LOGO_URL;
 
     @Override

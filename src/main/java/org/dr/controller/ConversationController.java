@@ -13,7 +13,9 @@ import org.dr.dto.response.ConversationResponse;
 import org.dr.dto.response.MessageResponse;
 import org.dr.model.User;
 import org.dr.service.ConversationService;
+import org.dr.service.JwtService;
 import org.dr.service.MessageService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.web.PageableDefault;
@@ -33,6 +35,9 @@ import java.time.OffsetDateTime;
 public class ConversationController {
     private final ConversationService conversationService;
     private final MessageService messageService;
+
+    @Autowired(required = false)
+    private JwtService jwtService;
 
     /**
      * The conversations of the current user.
@@ -174,11 +179,27 @@ public class ConversationController {
     @GetMapping("/{id}/messages")
     public ResponseEntity<Slice<MessageResponse>> getMessages(@PathVariable String id,
             @AuthenticationPrincipal User user,
+            jakarta.servlet.http.HttpServletRequest request,
             @RequestParam(required = false) String before,
             @RequestParam(required = false) Long after,
             @PageableDefault(size = 50) Pageable pageable) {
+        String currentSessionId = extractSessionId(request);
         return ResponseEntity.ok(
-                messageService.getConversationMessages(id, user.getId(), parseSince(before), after, pageable));
+                messageService.getConversationMessages(
+                        id, user.getId(), parseSince(before), after, pageable, currentSessionId));
+    }
+
+    private String extractSessionId(jakarta.servlet.http.HttpServletRequest request) {
+        if (jwtService == null || request == null) return null;
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.startsWith("Bearer ")) return null;
+        String token = header.substring(7).trim();
+        if (token.isEmpty() || !jwtService.isTokenValid(token)) return null;
+        try {
+            return jwtService.extractSessionId(token);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @PostMapping("/{id}/messages")

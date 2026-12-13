@@ -325,6 +325,12 @@ public class MessageService {
     @Transactional(readOnly = true)
     public Slice<MessageResponse> getConversationMessages(String conversationId, String userId,
             Instant before, Long afterSequenceId, Pageable pageable) {
+        return getConversationMessages(conversationId, userId, before, afterSequenceId, pageable, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<MessageResponse> getConversationMessages(String conversationId, String userId,
+            Instant before, Long afterSequenceId, Pageable pageable, String viewerDeviceSessionId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
         if (!conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(conversationId, userId)) {
@@ -335,15 +341,24 @@ public class MessageService {
                     && !userId.equals(conversation.getRequesterId()))) {
             throw new UnauthorizedException("You cannot access this chat before accepting its request");
         }
+        Slice<MessageResponse> slice;
         if (afterSequenceId != null) {
-            return messageRepository.findByConversationIdAfterSequence(conversationId, afterSequenceId, pageable)
+            slice = messageRepository.findByConversationIdAfterSequence(conversationId, afterSequenceId, pageable)
                     .map(this::toResponse);
-        }
-        if (before != null) {
-            return messageRepository.findByConversationIdBefore(conversationId, before, pageable)
+        } else if (before != null) {
+            slice = messageRepository.findByConversationIdBefore(conversationId, before, pageable)
                     .map(this::toResponse);
+        } else {
+            slice = messageRepository.findByConversationId(conversationId, pageable).map(this::toResponse);
         }
-        return messageRepository.findByConversationId(conversationId, pageable).map(this::toResponse);
+        if (viewerDeviceSessionId == null || viewerDeviceSessionId.isBlank()) {
+            return slice;
+        }
+        List<MessageResponse> visible = slice.getContent().stream()
+                .filter(m -> m.metadata() == null
+                        || !viewerDeviceSessionId.equals(m.metadata().get("excludeDeviceSessionId")))
+                .toList();
+        return new org.springframework.data.domain.SliceImpl<>(visible, slice.getPageable(), slice.hasNext());
     }
 
     @Transactional

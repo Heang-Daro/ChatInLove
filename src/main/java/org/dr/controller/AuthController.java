@@ -143,8 +143,11 @@ public class AuthController {
     }
 
     @DeleteMapping("/devices/{id}")
-    public ResponseEntity<Void> revokeDevice(@AuthenticationPrincipal User user, @PathVariable String id) {
-        deviceSessionService.revokeDeviceSession(user.getId(), id);
+    public ResponseEntity<Void> revokeDevice(@AuthenticationPrincipal User user,
+            HttpServletRequest request,
+            @PathVariable String id) {
+        String callerSessionId = extractSessionId(request);
+        deviceSessionService.revokeDeviceSession(user.getId(), id, callerSessionId);
         return ResponseEntity.noContent().build();
     }
 

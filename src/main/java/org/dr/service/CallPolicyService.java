@@ -36,8 +36,8 @@ public class CallPolicyService {
     private final CallProperties callProperties;
     private final PresenceService presenceService;
 
-    private final Map<String, PendingTakeover> pendingTakeoversByRequestId = new ConcurrentHashMap<>();
-    private final Map<String, String> pendingTakeoversByUserId = new ConcurrentHashMap<>();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.dr.service.call.PendingTakeoverRegistry takeoverRegistry = new org.dr.service.call.PendingTakeoverRegistry();
 
     // ── Locking ────────────────────────────────────────────────────────────────
 
@@ -617,51 +617,20 @@ public class CallPolicyService {
                                                 String mediaType,
                                                 String targetId,
                                                 String sdpOffer) {
-        String requestId = UUID.randomUUID().toString();
-        long now = System.currentTimeMillis();
-        long expiresAt = now + (callProperties.getTakeoverRequestTimeoutSeconds() * 1000L);
-
-        PendingTakeover takeover = PendingTakeover.builder()
-                .requestId(requestId)
-                .userId(userId)
-                .requestingDeviceId(requestingDeviceId)
-                .currentDeviceId(currentDeviceId)
-                .existingCallId(existingCallId)
-                .existingCallType(existingCallType)
-                .newCallType(newCallType)
-                .mediaType(mediaType)
-                .targetId(targetId)
-                .sdpOffer(sdpOffer)
-                .createdAtMillis(now)
-                .expiresAtMillis(expiresAt)
-                .build();
-
-        // Clear previous takeover for user if any
-        String prevReqId = pendingTakeoversByUserId.put(userId, requestId);
-        if (prevReqId != null) {
-            pendingTakeoversByRequestId.remove(prevReqId);
-        }
-        pendingTakeoversByRequestId.put(requestId, takeover);
-        return takeover;
+        return takeoverRegistry.create(
+                userId, requestingDeviceId, currentDeviceId,
+                existingCallId, existingCallType, newCallType,
+                mediaType, targetId, sdpOffer,
+                callProperties.getTakeoverRequestTimeoutSeconds()
+        );
     }
 
     public Optional<PendingTakeover> getPendingTakeover(String requestId) {
-        if (requestId == null) return Optional.empty();
-        PendingTakeover takeover = pendingTakeoversByRequestId.get(requestId);
-        if (takeover == null) return Optional.empty();
-        if (System.currentTimeMillis() > takeover.getExpiresAtMillis()) {
-            removePendingTakeover(requestId);
-            return Optional.empty();
-        }
-        return Optional.of(takeover);
+        return takeoverRegistry.getIfValid(requestId);
     }
 
     public void removePendingTakeover(String requestId) {
-        if (requestId == null) return;
-        PendingTakeover takeover = pendingTakeoversByRequestId.remove(requestId);
-        if (takeover != null) {
-            pendingTakeoversByUserId.remove(takeover.getUserId(), requestId);
-        }
+        takeoverRegistry.remove(requestId);
     }
 
     /**
@@ -669,14 +638,7 @@ public class CallPolicyService {
      * approve / deny / expiry can never all act on the same request.
      */
     private Optional<PendingTakeover> claimPendingTakeover(String requestId) {
-        if (requestId == null) return Optional.empty();
-        PendingTakeover takeover = pendingTakeoversByRequestId.remove(requestId);
-        if (takeover == null) return Optional.empty();
-        pendingTakeoversByUserId.remove(takeover.getUserId(), requestId);
-        if (System.currentTimeMillis() > takeover.getExpiresAtMillis()) {
-            return Optional.empty();
-        }
-        return Optional.of(takeover);
+        return takeoverRegistry.claim(requestId);
     }
 
     @Transactional
@@ -787,22 +749,7 @@ public class CallPolicyService {
     }
 
     public List<PendingTakeover> sweepExpiredTakeovers() {
-        long now = System.currentTimeMillis();
-        List<PendingTakeover> expired = new ArrayList<>();
-        for (PendingTakeover takeover : pendingTakeoversByRequestId.values()) {
-            if (now > takeover.getExpiresAtMillis()) {
-                expired.add(takeover);
-            }
-        }
-        List<PendingTakeover> actuallyRemoved = new ArrayList<>();
-        for (PendingTakeover t : expired) {
-            // remove() is atomic: if approve/deny claimed it first we do not report it as expired.
-            if (pendingTakeoversByRequestId.remove(t.getRequestId()) != null) {
-                pendingTakeoversByUserId.remove(t.getUserId(), t.getRequestId());
-                actuallyRemoved.add(t);
-            }
-        }
-        return actuallyRemoved;
+        return takeoverRegistry.sweepExpired();
     }
 
     // ── Helper ─────────────────────────────────────────────────────────────────

@@ -8,13 +8,14 @@ import org.dr.model.Bot;
 import org.dr.model.User;
 import org.dr.repository.BotRepository;
 import org.dr.repository.UserRepository;
+import org.dr.service.notification.AdminAuthAlertLocalizer;
+import org.dr.service.notification.SupportedLanguage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Optional;
@@ -82,9 +83,10 @@ public class AuthAlertBotService {
             return;
         }
 
-        String alertText = formatAlertMessage(event);
         for (String targetChatId : recipients) {
             try {
+                SupportedLanguage lang = resolveRecipientLanguage(targetChatId);
+                String alertText = formatAlertMessage(event, lang);
                 messageService.sendBotMessage(botUserId, targetChatId, alertText, null);
             } catch (Exception e) {
                 log.warn("[AuthAlertBot] Failed to deliver {} alert via @{} to target={}: {}",
@@ -122,61 +124,21 @@ public class AuthAlertBotService {
         return targets;
     }
 
+    private SupportedLanguage resolveRecipientLanguage(String targetChatId) {
+        if (targetChatId == null || targetChatId.isBlank()) {
+            return SupportedLanguage.EN;
+        }
+        String savedLanguage = userRepository.findById(targetChatId)
+                .map(User::getPreferredLanguage)
+                .orElse(null);
+        return SupportedLanguage.resolve(savedLanguage, null);
+    }
+
     static String formatAlertMessage(AuthActivityAlertEvent event) {
-        boolean isRegister = event.eventType() == AuthActivityAlertEvent.EventType.REGISTER;
-        String header = isRegister ? "🆕 New Account Registered" : "🔐 Account Login";
-        StringBuilder sb = new StringBuilder();
-        sb.append(header).append("\n");
-
-        String username = safeField(event.username(), "Unknown");
-        String email = safeField(event.email(), "—");
-        sb.append("• User: ").append(username).append(" (").append(email).append(")\n");
-
-        if (event.provider() != null && !event.provider().isBlank()) {
-            sb.append("• Provider: ").append(event.provider().trim()).append("\n");
-        }
-        if (event.ipAddress() != null && !event.ipAddress().isBlank()) {
-            sb.append("• IP: ").append(event.ipAddress().trim()).append("\n");
-        }
-
-        String device = formatDevice(event.deviceType(), event.deviceName());
-        if (device != null) {
-            sb.append("• Device: ").append(device).append("\n");
-        }
-
-        String location = formatLocation(event.city(), event.country());
-        if (location != null) {
-            sb.append("• Location: ").append(location).append("\n");
-        }
-
-        Instant ts = event.occurredAt() != null ? event.occurredAt() : Instant.now();
-        sb.append("• Time (UTC): ").append(ts);
-        return sb.toString();
+        return AdminAuthAlertLocalizer.format(event, SupportedLanguage.EN);
     }
 
-    private static String formatDevice(String deviceType, String deviceName) {
-        boolean hasType = deviceType != null && !deviceType.isBlank();
-        boolean hasName = deviceName != null && !deviceName.isBlank();
-        if (hasType && hasName) {
-            return deviceType.trim() + " (" + deviceName.trim() + ")";
-        }
-        if (hasName) return deviceName.trim();
-        if (hasType) return deviceType.trim();
-        return null;
-    }
-
-    private static String formatLocation(String city, String country) {
-        boolean hasCity = city != null && !city.isBlank();
-        boolean hasCountry = country != null && !country.isBlank();
-        if (hasCity && hasCountry) {
-            return city.trim() + ", " + country.trim();
-        }
-        if (hasCountry) return country.trim();
-        if (hasCity) return city.trim();
-        return null;
-    }
-
-    private static String safeField(String val, String fallback) {
-        return (val == null || val.isBlank()) ? fallback : val.trim();
+    static String formatAlertMessage(AuthActivityAlertEvent event, SupportedLanguage language) {
+        return AdminAuthAlertLocalizer.format(event, language);
     }
 }

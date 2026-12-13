@@ -19,10 +19,25 @@ public record AuthActivityAlertEvent(
         String ipAddress,
         String deviceName,
         String deviceType,
+        String deviceSessionId,
         String city,
         String country,
         Instant occurredAt
 ) {
+    public AuthActivityAlertEvent(
+            EventType eventType,
+            String userId,
+            String username,
+            String email,
+            String provider,
+            String ipAddress,
+            String deviceName,
+            String deviceType,
+            String city,
+            String country,
+            Instant occurredAt) {
+        this(eventType, userId, username, email, provider, ipAddress, deviceName, deviceType, null, city, country, occurredAt);
+    }
     public enum EventType {
         REGISTER,
         LOGIN

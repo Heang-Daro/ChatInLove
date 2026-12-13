@@ -33,5 +33,8 @@ public interface BotRepository extends JpaRepository<Bot, String> {
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.isSystem = true")
     Optional<Bot> findByIsSystemTrueWithUser();
 
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.isOfficial = true")
+    Optional<Bot> findByIsOfficialTrueWithUser();
+
     boolean existsByBotTokenHash(String botTokenHash);
 }

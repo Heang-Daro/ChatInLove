@@ -122,6 +122,13 @@ public class MessageService {
 
     @Transactional
     public MessageResponse sendMessage(String conversationId, String senderId, SendMessageRequest request) {
+        return sendMessageInternal(conversationId, senderId, request, null);
+    }
+
+    private MessageResponse sendMessageInternal(String conversationId,
+                                                String senderId,
+                                                SendMessageRequest request,
+                                                String excludedDeviceSessionId) {
         User sender = userRepository.findById(senderId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         Conversation conversation = conversationRepository.findById(conversationId)
@@ -214,16 +221,17 @@ public class MessageService {
                         log.warn("Could not notify user {}: {}", memberId, e.getMessage());
                     }
                 }
-                if (!memberId.equals(senderId)
+                boolean shouldPush = !memberId.equals(senderId)
                         && !member.getUser().isBot()
-                        && !presenceService.isOnline(memberId)
                         && msgType != MessageType.CALL
                         && msgType != MessageType.SYSTEM
-                        && msgType != MessageType.LIVE_LOCATION) {
+                        && msgType != MessageType.LIVE_LOCATION
+                        && (excludedDeviceSessionId != null || !presenceService.isOnline(memberId));
+                if (shouldPush) {
                     String chatName = conversation.getType() == ConversationType.GROUP && conversation.getName() != null
                             ? conversation.getName()
                             : sender.getUsername();
-                    fcmService.sendNewMessageToUser(
+                    fcmService.sendNewMessageToUserExcludingSession(
                             memberId,
                             conversationId,
                             message.getId(),
@@ -232,7 +240,8 @@ public class MessageService {
                             chatName,
                             encrypted,
                             msgType,
-                            encrypted ? null : storedContent
+                            encrypted ? null : storedContent,
+                            excludedDeviceSessionId
                     );
                 }
             }
@@ -497,6 +506,19 @@ public class MessageService {
                                           String chatId,
                                           String text,
                                           List<List<InlineKeyboardButtonDto>> buttons) {
+        return sendBotMessageExcludingDevice(botUserId, chatId, text, buttons, null);
+    }
+
+    /**
+     * Sends a message from a Bot / Official System account while excluding a specific
+     * {@code DeviceSession} from receiving the FCM push notification (e.g., login alerts).
+     */
+    @Transactional
+    public MessageResponse sendBotMessageExcludingDevice(String botUserId,
+                                                         String chatId,
+                                                         String text,
+                                                         List<List<InlineKeyboardButtonDto>> buttons,
+                                                         String excludedDeviceSessionId) {
         if (chatId == null || chatId.isBlank()) {
             throw new IllegalArgumentException("chatId is required");
         }
@@ -529,6 +551,12 @@ public class MessageService {
             metadata = new LinkedHashMap<>();
             metadata.put("buttons", buttons);
         }
+        if (excludedDeviceSessionId != null && !excludedDeviceSessionId.isBlank()) {
+            if (metadata == null) {
+                metadata = new LinkedHashMap<>();
+            }
+            metadata.put("excludeDeviceSessionId", excludedDeviceSessionId);
+        }
 
         SendMessageRequest req = new SendMessageRequest(
                 text,
@@ -540,7 +568,7 @@ public class MessageService {
                 metadata,
                 null
         );
-        return sendMessage(targetConversationId, botUserId, req);
+        return sendMessageInternal(targetConversationId, botUserId, req, excludedDeviceSessionId);
     }
 
     private Map<String, Object> buildMessageMetadata(SendMessageRequest request) {

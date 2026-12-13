@@ -282,7 +282,7 @@ public class BotService {
         String normalized = rawUsername.trim().toLowerCase(Locale.ROOT);
         String reservedSoc = (systemSocBotUsername == null || systemSocBotUsername.isBlank())
                 ? "system_bot" : systemSocBotUsername.trim().toLowerCase(Locale.ROOT);
-        if (normalized.equals("system_bot") || normalized.equals(reservedSoc)) {
+        if (normalized.equals("system_bot") || normalized.equals(reservedSoc) || normalized.equals("in_love")) {
             throw new IllegalArgumentException("Username '" + normalized + "' is reserved for system bots");
         }
         if (!normalized.endsWith("_bot")) {

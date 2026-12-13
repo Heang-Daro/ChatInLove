@@ -65,6 +65,14 @@ public class Bot {
     @Builder.Default
     private boolean isSystem = false;
 
+    @Column(name = "is_official", nullable = false)
+    @Builder.Default
+    private boolean isOfficial = false;
+
+    @Column(name = "allow_user_messages", nullable = false)
+    @Builder.Default
+    private boolean allowUserMessages = true;
+
     @Column(name = "allow_calls", nullable = false)
     @Builder.Default
     private boolean allowCalls = false;

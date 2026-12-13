@@ -24,5 +24,14 @@ public interface DeviceSessionRepository extends JpaRepository<DeviceSession, St
            "AND ds.fcmToken IS NOT NULL AND ds.fcmToken <> ''")
     List<String> findActiveFcmTokensByUserId(@Param("userId") String userId, @Param("now") Instant now);
 
+    @Query("SELECT DISTINCT ds.fcmToken FROM DeviceSession ds " +
+           "WHERE ds.user.id = :userId AND ds.id <> :excludedSessionId " +
+           "AND ds.revoked = false AND ds.expiresAt > :now " +
+           "AND ds.fcmToken IS NOT NULL AND ds.fcmToken <> ''")
+    List<String> findActiveFcmTokensByUserIdExcludingSession(
+            @Param("userId") String userId,
+            @Param("excludedSessionId") String excludedSessionId,
+            @Param("now") Instant now);
+
     void deleteByExpiresAtBefore(Instant now);
 }

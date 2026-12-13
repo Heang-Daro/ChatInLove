@@ -26,12 +26,18 @@ A production-ready **Spring Boot 3** backend for a full-featured chat applicatio
 - Active membership tracking (joinedAt, leftAt)
 - Last message tracking for sorting
 
-✅ **Device Sessions**
+- **Device Sessions**
 - Track which devices user is logged in on
 - Device identification (name, type, OS)
 - IP address tracking
 - Session revocation capability
 - Automatic token cleanup on expiry
+
+✅ **System Notifications, Bot Platform & SOC**
+- **Official `In Love` System Notification Account (`@in_love`)**: Auto-provisioned read-only conversation (`InLoveOfficialBotInitializer` + `SystemNotificationService`) with the In Love logo (`/dashboard/assets/inlove-logo.png`) that sends login security alerts to existing devices while excluding the newly logged-in `DeviceSession` from FCM push (`excludeDeviceSessionId`)
+- **Native `@system_bot` SOC Console**: Auto-provisioned (`SystemBotInitializer`) with Command Pattern (`org.dr.service.socbot.SocBotCommand`) for `/status`, `/soc`, `/blocked`, `/attackers`, `/ban`, `/unban`, `/purge`
+- **Conversation Permissions & Bot Capabilities**: Server-enforced `ConversationPermissionPolicy` (`allowCalls`, `allowVoice`, `allowFiles`, `allowGroupInvite`, `allowUserMessages`) plus `CALL_REJECTED_PERMISSION` blocking on `PENDING`/`REJECTED` private chat requests
+- **Modular SOLID Architecture**: Focused packages for `service/policy/`, `service/socbot/`, `service/export/`, `service/security/`, `service/call/`, `ws/signal/`, and `static/dashboard/js/views/database/`
 
 ✅ **Error Handling**
 - Consistent error response format

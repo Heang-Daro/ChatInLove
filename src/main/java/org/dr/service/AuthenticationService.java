@@ -306,6 +306,7 @@ public class AuthenticationService {
                     .ipAddress(session.getIpAddress())
                     .deviceName(session.getDeviceName())
                     .deviceType(session.getDeviceType() != null ? session.getDeviceType().name() : null)
+                    .deviceSessionId(session.getId())
                     .city(session.getCity())
                     .country(session.getCountry())
                     .occurredAt(Instant.now())

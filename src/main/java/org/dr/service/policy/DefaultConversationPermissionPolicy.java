@@ -116,6 +116,7 @@ public class DefaultConversationPermissionPolicy implements ConversationPermissi
                     isBotConversation = true;
                     Bot bot = botsByBotUserId != null ? botsByBotUserId.get(m.getUser().getId()) : null;
                     if (bot != null) {
+                        canSendMessages &= bot.isAllowUserMessages();
                         canStartCalls &= bot.isAllowCalls();
                         canSendVoice &= bot.isAllowVoice();
                         canSendFiles &= bot.isAllowFiles();
@@ -146,11 +147,6 @@ public class DefaultConversationPermissionPolicy implements ConversationPermissi
             throw new UnauthorizedException("You do not have permission to send messages in this conversation");
         }
 
-        MessageCapabilityRule rule = MESSAGE_CAPABILITY_RULES.get(messageType);
-        if (rule == null) {
-            return;
-        }
-
         List<String> botUserIds = members.stream()
                 .filter(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot())
                 .map(m -> m.getUser().getId())
@@ -159,6 +155,19 @@ public class DefaultConversationPermissionPolicy implements ConversationPermissi
         List<Bot> activeBots = botUserIds.isEmpty()
                 ? List.of()
                 : botRepository.findByBotUserIdInWithUser(botUserIds);
+
+        if (!senderMember.getUser().isBot()) {
+            for (Bot bot : activeBots) {
+                if (!bot.isAllowUserMessages()) {
+                    throw new UnauthorizedException("You cannot reply to official system notifications");
+                }
+            }
+        }
+
+        MessageCapabilityRule rule = MESSAGE_CAPABILITY_RULES.get(messageType);
+        if (rule == null) {
+            return;
+        }
 
         rule.validate(senderMember, activeBots);
     }

@@ -45,6 +45,18 @@ public class FcmService {
     @Autowired(required = false)
     private UserRepository userRepository;
 
+    public List<String> resolveFcmTokensForUserExcludingSession(String userId, String excludedSessionId) {
+        if (excludedSessionId == null || excludedSessionId.isBlank()) {
+            return resolveFcmTokensForUser(userId);
+        }
+        if (deviceSessionRepository == null) {
+            return List.of();
+        }
+        return new ArrayList<>(new LinkedHashSet<>(
+                deviceSessionRepository.findActiveFcmTokensByUserIdExcludingSession(
+                        userId, excludedSessionId, Instant.now())));
+    }
+
     public List<String> resolveFcmTokensForUser(String userId) {
         if (userId == null || userId.isBlank()) return List.of();
         Set<String> tokens = new LinkedHashSet<>();
@@ -148,7 +160,28 @@ public class FcmService {
                                      boolean isEncrypted,
                                      MessageType messageType,
                                      String content) {
-        List<String> tokens = resolveFcmTokensForUser(recipientUserId);
+        sendNewMessageToUserExcludingSession(
+                recipientUserId, conversationId, messageId, senderId, senderName,
+                chatName, isEncrypted, messageType, content, null);
+    }
+
+    /**
+     * Send a HIGH-priority NEW_MESSAGE FCM push, optionally excluding a specific DeviceSession
+     * (e.g., so a login notification is sent to existing devices but never to the newly logged-in device).
+     */
+    public void sendNewMessageToUserExcludingSession(String recipientUserId,
+                                                     String conversationId,
+                                                     String messageId,
+                                                     String senderId,
+                                                     String senderName,
+                                                     String chatName,
+                                                     boolean isEncrypted,
+                                                     MessageType messageType,
+                                                     String content,
+                                                     String excludedSessionId) {
+        List<String> tokens = (excludedSessionId != null && !excludedSessionId.isBlank())
+                ? resolveFcmTokensForUserExcludingSession(recipientUserId, excludedSessionId)
+                : resolveFcmTokensForUser(recipientUserId);
         log.info("[FCM] Preparing NEW_MESSAGE push for user={} conv={} (tokens={})",
                 recipientUserId, conversationId, tokens.size());
         if (tokens.isEmpty()) {

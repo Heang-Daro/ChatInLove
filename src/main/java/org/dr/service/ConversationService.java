@@ -74,6 +74,10 @@ public class ConversationService {
     @Autowired(required = false)
     private WebSocketSessionRegistry webSocketSessionRegistry;
 
+    @Autowired(required = false)
+    @Lazy
+    private org.dr.service.policy.ConversationPermissionPolicy permissionPolicy;
+
     /** Maximum length of the message preview that is returned with a conversation. */
     private static final int LAST_MESSAGE_PREVIEW_LENGTH = 120;
 
@@ -147,7 +151,9 @@ public class ConversationService {
                             .orElseThrow(() -> new ResourceNotFoundException("User not found: " + memberId));
                     if (memberUser.isBot()) {
                         Bot memberBot = botRepository.findByBotUserIdWithUser(memberUser.getId()).orElse(null);
-                        if (memberBot != null && (memberBot.isSystem() || !memberBot.isAllowGroupInvite())) {
+                        if (permissionPolicy != null) {
+                            permissionPolicy.assertBotCanJoinGroup(memberBot);
+                        } else if (memberBot != null && (memberBot.isSystem() || !memberBot.isAllowGroupInvite())) {
                             throw new IllegalArgumentException("This bot cannot be added to group conversations");
                         }
                     }
@@ -233,7 +239,9 @@ public class ConversationService {
                 User targetUser = userRepository.findById(targetUserId.trim()).orElse(null);
                 if (targetUser != null && targetUser.isBot()) {
                     Bot targetBot = botRepository.findByBotUserIdWithUser(targetUser.getId()).orElse(null);
-                    if (targetBot != null && (targetBot.isSystem() || !targetBot.isAllowGroupInvite())) {
+                    if (permissionPolicy != null) {
+                        permissionPolicy.assertBotCanJoinGroup(targetBot);
+                    } else if (targetBot != null && (targetBot.isSystem() || !targetBot.isAllowGroupInvite())) {
                         throw new IllegalArgumentException("This bot cannot be added to group conversations");
                     }
                     if (!isPrivilegedRole(actor.getRole())) {
@@ -546,54 +554,15 @@ public class ConversationService {
             List<ConversationMember> members,
             Map<String, Bot> botsByBotUserId,
             String viewerUserId) {
-        boolean canSendMessages = true;
-        boolean canSendFiles = true;
-        boolean canSendVoice = true;
-        boolean canStartCalls = true;
-        boolean isBotConversation = false;
-
-        ConversationStatus convStatus = conversation.getStatus();
-        if (convStatus == ConversationStatus.REJECTED) {
-            canSendMessages = false;
-            canSendFiles = false;
-            canSendVoice = false;
-            canStartCalls = false;
-        } else if (convStatus == ConversationStatus.PENDING) {
-            canStartCalls = false;
-            if (viewerUserId != null && !viewerUserId.equals(conversation.getRequesterId())) {
-                canSendMessages = false;
-                canSendFiles = false;
-                canSendVoice = false;
-            }
+        if (permissionPolicy != null) {
+            return permissionPolicy.evaluatePermissions(conversation, members, botsByBotUserId, viewerUserId);
         }
-
-        for (ConversationMember m : members) {
-            if (viewerUserId != null && m.getUser() != null && viewerUserId.equals(m.getUser().getId())) {
-                canSendMessages &= m.isCanSendMessages();
-                canSendFiles &= m.isCanSendMedia();
-                canSendVoice &= m.isCanSendVoice();
-                canStartCalls &= m.isCanStartCalls();
-            }
-            if (m.getUser() != null && m.getUser().isBot()) {
-                isBotConversation = true;
-                Bot bot = botsByBotUserId.get(m.getUser().getId());
-                if (bot != null) {
-                    canStartCalls &= bot.isAllowCalls();
-                    canSendVoice &= bot.isAllowVoice();
-                    canSendFiles &= bot.isAllowFiles();
-                } else {
-                    canStartCalls = false;
-                    canSendVoice = false;
-                }
-            }
-        }
-
         return ConversationPermissionsResponse.builder()
-                .canSendMessages(canSendMessages)
-                .canSendFiles(canSendFiles)
-                .canSendVoice(canSendVoice)
-                .canStartCalls(canStartCalls)
-                .isBotConversation(isBotConversation)
+                .canSendMessages(true)
+                .canSendFiles(true)
+                .canSendVoice(true)
+                .canStartCalls(true)
+                .isBotConversation(false)
                 .build();
     }
 

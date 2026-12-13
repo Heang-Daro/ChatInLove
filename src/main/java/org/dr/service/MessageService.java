@@ -71,7 +71,7 @@ public class MessageService {
     private MessageReactionRepository messageReactionRepository;
 
     @Autowired(required = false)
-    private org.dr.repository.BotRepository botRepository;
+    private org.dr.service.policy.ConversationPermissionPolicy permissionPolicy;
 
     @Value("${app.e2ee.enforce:false}")
     private boolean e2eeEnforce = false;
@@ -169,7 +169,9 @@ public class MessageService {
         List<ConversationMember> members =
                 conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
 
-        enforceMediaAndBotPermissions(senderMember, msgType, members);
+        if (permissionPolicy != null) {
+            permissionPolicy.assertCanSendMessage(conversation, senderMember, msgType, members);
+        }
 
         boolean isPrivateBotChat = conversation.getType() == ConversationType.PRIVATE && members.stream()
                 .anyMatch(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot());
@@ -656,43 +658,6 @@ public class MessageService {
 
     void setAllowedAlgorithmsRaw(String allowedAlgorithmsRaw) {
         this.allowedAlgorithmsRaw = allowedAlgorithmsRaw;
-    }
-
-    private void enforceMediaAndBotPermissions(ConversationMember senderMember,
-                                               MessageType msgType,
-                                               List<ConversationMember> members) {
-        boolean isFileOrMedia = msgType == MessageType.IMAGE || msgType == MessageType.VIDEO || msgType == MessageType.FILE;
-        boolean isVoice = msgType == MessageType.VOICE;
-
-        if (isFileOrMedia && !senderMember.isCanSendMedia()) {
-            throw new UnauthorizedException("You do not have permission to send files or media in this conversation");
-        }
-        if (isVoice && !senderMember.isCanSendVoice()) {
-            throw new UnauthorizedException("You do not have permission to send voice messages in this conversation");
-        }
-        if (!isFileOrMedia && !isVoice) {
-            return;
-        }
-        if (botRepository == null) {
-            return;
-        }
-
-        List<String> botUserIds = members.stream()
-                .filter(m -> m.getLeftAt() == null && m.getUser() != null && m.getUser().isBot())
-                .map(m -> m.getUser().getId())
-                .toList();
-        if (botUserIds.isEmpty()) {
-            return;
-        }
-
-        for (org.dr.model.Bot bot : botRepository.findByBotUserIdInWithUser(botUserIds)) {
-            if (isFileOrMedia && !bot.isAllowFiles()) {
-                throw new UnauthorizedException("This bot does not accept file or media attachments");
-            }
-            if (isVoice && !bot.isAllowVoice()) {
-                throw new UnauthorizedException("This bot does not accept voice messages");
-            }
-        }
     }
 
     private void attachConversationIfUnboundOwner(String mediaObjectId, String senderId, String conversationId) {

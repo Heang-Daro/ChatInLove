@@ -76,6 +76,12 @@ public class SignalingController {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.dr.service.policy.ConversationPermissionPolicy permissionPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.dr.ws.signal.CallPushNotificationService callPushNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.dr.ws.signal.SignalRateLimiter signalRateLimiter;
     private final FcmService fcmService;
     private final MessageService messageService;
     private final ObjectMapper objectMapper;
@@ -92,8 +98,6 @@ public class SignalingController {
 
     @Value("${app.signal.key-sync-max-per-minute:5}")
     private int keySyncMaxPerMinute = 5;
-
-    private final Map<String, Deque<Instant>> keySyncRateWindows = new ConcurrentHashMap<>();
 
     // ── 1-to-1 signaling ─────────────────────────────────────────────────────
 
@@ -222,20 +226,10 @@ public class SignalingController {
     }
 
     private boolean allowKeySyncWithinRateLimit(String userId) {
-        int limit = keySyncMaxPerMinute > 0 ? keySyncMaxPerMinute : 5;
-        Instant now = Instant.now();
-        Instant cutoff = now.minusSeconds(60);
-        Deque<Instant> window = keySyncRateWindows.computeIfAbsent(userId, k -> new ArrayDeque<>());
-        synchronized (window) {
-            while (!window.isEmpty() && window.peekFirst().isBefore(cutoff)) {
-                window.pollFirst();
-            }
-            if (window.size() >= limit) {
-                return false;
-            }
-            window.addLast(now);
-            return true;
+        if (signalRateLimiter != null) {
+            return !signalRateLimiter.isKeySyncRateLimited(userId, keySyncMaxPerMinute > 0 ? keySyncMaxPerMinute : 5);
         }
+        return true;
     }
 
     private boolean isServerOriginatedOnly(String msgType) {
@@ -243,6 +237,9 @@ public class SignalingController {
     }
 
     private Set<String> parseRelayAllowlist() {
+        if (signalRateLimiter != null) {
+            return signalRateLimiter.parseAllowlist(relayAllowlistRaw);
+        }
         if (relayAllowlistRaw == null || relayAllowlistRaw.isBlank()) {
             return Set.of();
         }
@@ -383,8 +380,8 @@ public class SignalingController {
         messaging.convertAndSendToUser(receiverId, "/queue/signal", incomingPayload);
 
         // Send high-priority data-only FCM push when receiver has no active WebSocket/STOMP session
-        if (!presenceService.isOnline(receiverId)) {
-            sendPrivateCallFcmPush(receiverId, callerId, callerName, callerAvatar,
+        if (!presenceService.isOnline(receiverId) && callPushNotificationService != null) {
+            callPushNotificationService.sendPrivateCallPush(receiverId, callerId, callerName, callerAvatar,
                     session.getId(), convId, callType, extractSdpJson(payload));
         }
     }
@@ -571,11 +568,11 @@ public class SignalingController {
                 offerPayload.put("callType", newSession.getCallType().name());
                 offerPayload.put("sdp", newSession.getSdpOffer() != null ? newSession.getSdpOffer() : "");
                 messaging.convertAndSendToUser(newSession.getReceiverId(), "/queue/signal", offerPayload);
-                if (!presenceService.isOnline(newSession.getReceiverId())) {
+                if (!presenceService.isOnline(newSession.getReceiverId()) && callPushNotificationService != null) {
                     var callerOpt = userRepository.findById(userId);
                     String callerName = callerOpt.map(u -> u.getUsername()).orElse(userId);
                     String callerAvatar = callerOpt.map(u -> u.getProfileImageUrl()).orElse(null);
-                    sendPrivateCallFcmPush(newSession.getReceiverId(), userId, callerName, callerAvatar,
+                    callPushNotificationService.sendPrivateCallPush(newSession.getReceiverId(), userId, callerName, callerAvatar,
                             newSession.getId(), "", newSession.getCallType().name(), newSession.getSdpOffer());
                 }
             } else if (approval.getNewGroupCallSession() != null) {
@@ -587,7 +584,9 @@ public class SignalingController {
                 groupPayload.put("conversationId", newGroup.getConversationId());
                 groupPayload.put("callType", newGroup.getCallType().name());
                 broadcastToGroupMembers(newGroup.getConversationId(), userId, groupPayload);
-                sendGroupCallFcmPush(newGroup.getConversationId(), userId, newGroup.getId(), newGroup.getCallType().name());
+                if (callPushNotificationService != null) {
+                    callPushNotificationService.sendGroupCallPush(newGroup.getConversationId(), userId, newGroup.getId(), newGroup.getCallType().name());
+                }
             }
         } else {
             TakeoverApprovalResult denial = callPolicyService.denyTakeover(requestId, userId, responderDeviceId);
@@ -694,7 +693,9 @@ public class SignalingController {
         }
 
         broadcastToGroupMembers(conversationId, callerId, payload);
-        sendGroupCallFcmPush(conversationId, callerId, gcs.getId(), callType);
+        if (callPushNotificationService != null) {
+            callPushNotificationService.sendGroupCallPush(conversationId, callerId, gcs.getId(), callType);
+        }
     }
 
     // ── JOIN_CALL / LEAVE_CALL ────────────────────────────────────────────────
@@ -785,76 +786,6 @@ public class SignalingController {
             String memberId = member.getUser().getId();
             if (memberId.equals(senderUserId)) continue;
             messaging.convertAndSendToUser(memberId, "/queue/signal", payload);
-        }
-    }
-
-    private void sendPrivateCallFcmPush(String receiverId,
-                                        String callerId,
-                                        String callerName,
-                                        String callerAvatar,
-                                        String callSessionId,
-                                        String conversationId,
-                                        String callType,
-                                        String sdpJson) {
-        log.info("[Signal] Triggering high-priority data-only FCM call push to offline receiver {}", receiverId);
-        boolean sent = fcmService.sendIncomingCallToUser(
-                receiverId,
-                "INCOMING_CALL",
-                callerId,
-                callerName,
-                callSessionId,
-                conversationId,
-                callType,
-                false,
-                null,
-                sdpJson,
-                callerAvatar
-        );
-        if (sent) {
-            messaging.convertAndSendToUser(callerId, "/queue/signal", Map.of(
-                    "type", "CALLEE_RINGING",
-                    "callSessionId", callSessionId,
-                    "callId", callSessionId,
-                    "conversationId", conversationId != null ? conversationId : "",
-                    "fromUserId", receiverId
-            ));
-        }
-    }
-
-    private void sendGroupCallFcmPush(String conversationId,
-                                      String callerId,
-                                      String callSessionId,
-                                      String callType) {
-        var conv = conversationRepository.findById(conversationId).orElse(null);
-        if (conv == null) return;
-
-        var callerOpt = userRepository.findById(callerId);
-        String callerName = callerOpt.map(u -> u.getUsername()).orElse(callerId);
-        String callerAvatar = callerOpt.map(u -> u.getProfileImageUrl()).orElse(null);
-        String groupName = conv.getName();
-
-        List<ConversationMember> members =
-                conversationMemberRepository.findActiveMembersWithUserOfConversation(conversationId);
-        for (var member : members) {
-            if (member.getLeftAt() != null || member.getUser() == null) continue;
-            String memberId = member.getUser().getId();
-            if (memberId.equals(callerId)) continue;
-            if (presenceService.isOnline(memberId)) continue;
-
-            log.info("[Signal] Triggering high-priority data-only FCM group call push to offline member {}", memberId);
-            fcmService.sendIncomingCallToUser(
-                    memberId,
-                    "GROUP_CALL_STARTED",
-                    callerId,
-                    callerName,
-                    callSessionId,
-                    conversationId,
-                    callType,
-                    true,
-                    groupName,
-                    null,
-                    callerAvatar
-            );
         }
     }
 

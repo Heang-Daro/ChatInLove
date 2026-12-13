@@ -1,10 +1,13 @@
 package org.dr.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dr.exception.ResourceNotFoundException;
 import org.dr.model.enums.SecuritySeverity;
+import org.dr.service.export.CsvTableExportStrategy;
+import org.dr.service.export.JsonTableExportStrategy;
+import org.dr.service.export.TableExportStrategy;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,7 +34,6 @@ import java.util.regex.Pattern;
  * </ul>
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class AdminDatabaseService {
 
@@ -55,6 +57,42 @@ public class AdminDatabaseService {
     private final JdbcTemplate jdbcTemplate;
     private final SocSecurityService socSecurityService;
     private final ObjectMapper objectMapper;
+    private final Map<String, TableExportStrategy> exportStrategies;
+
+    @Autowired
+    public AdminDatabaseService(
+            DataSource dataSource,
+            JdbcTemplate jdbcTemplate,
+            SocSecurityService socSecurityService,
+            ObjectMapper objectMapper,
+            List<TableExportStrategy> strategies) {
+        this.dataSource = dataSource;
+        this.jdbcTemplate = jdbcTemplate;
+        this.socSecurityService = socSecurityService;
+        this.objectMapper = objectMapper;
+        Map<String, TableExportStrategy> map = new LinkedHashMap<>();
+        if (strategies != null) {
+            for (TableExportStrategy s : strategies) {
+                map.put(s.format().toLowerCase(Locale.ROOT), s);
+            }
+        }
+        this.exportStrategies = Map.copyOf(map);
+    }
+
+    /** Backwards-compatible constructor for tests instantiating {@link AdminDatabaseService} manually. */
+    public AdminDatabaseService(
+            DataSource dataSource,
+            JdbcTemplate jdbcTemplate,
+            SocSecurityService socSecurityService,
+            ObjectMapper objectMapper) {
+        this(
+                dataSource,
+                jdbcTemplate,
+                socSecurityService,
+                objectMapper,
+                List.of(new CsvTableExportStrategy(), new JsonTableExportStrategy(objectMapper))
+        );
+    }
 
     public Map<String, Object> getDatabaseOverview() {
         DbContext ctx = inspectDbContext();
@@ -249,27 +287,17 @@ public class AdminDatabaseService {
                 params.toArray()
         );
 
-        boolean asCsv = "csv".equalsIgnoreCase(format);
-        String ext = asCsv ? "csv" : "json";
-        String contentType = asCsv ? "text/csv; charset=UTF-8" : "application/json; charset=UTF-8";
+        String requestedFormat = format == null ? "json" : format.trim().toLowerCase(Locale.ROOT);
+        TableExportStrategy strategy = exportStrategies.getOrDefault(
+                "csv".equals(requestedFormat) ? "csv" : "json",
+                exportStrategies.values().stream().findFirst()
+                        .orElseThrow(() -> new IllegalStateException("No TableExportStrategy configured"))
+        );
+        String ext = strategy.fileExtension();
+        String contentType = strategy.contentType();
         String filename = tableName + "_" + Instant.now().toString().replaceAll("[:.]", "-") + "." + ext;
-
-        byte[] contentBytes;
-        if (asCsv) {
-            contentBytes = buildCsvBytes(columns, rows);
-        } else {
-            try {
-                Map<String, Object> envelope = new LinkedHashMap<>();
-                envelope.put("table", tableName);
-                envelope.put("exportedAt", Instant.now().toString());
-                envelope.put("rowCount", rows.size());
-                envelope.put("columns", columns.stream().map(ColumnInfo::name).toList());
-                envelope.put("rows", rows);
-                contentBytes = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(envelope);
-            } catch (Exception e) {
-                throw new IllegalStateException("Failed to serialize JSON export", e);
-            }
-        }
+        List<String> columnNames = columns.stream().map(ColumnInfo::name).toList();
+        byte[] contentBytes = strategy.export(tableName, columnNames, rows);
 
         String exportDetails = "Exported " + rows.size() + " row(s) from table '" + tableName + "' as " + ext.toUpperCase(Locale.ROOT);
         socSecurityService.auditAdminAction(
@@ -690,44 +718,6 @@ public class AdminDatabaseService {
             return raw.toString();
         }
         return raw;
-    }
-
-    private byte[] buildCsvBytes(List<ColumnInfo> columns, List<Map<String, Object>> rows) {
-        StringBuilder sb = new StringBuilder();
-        // UTF-8 BOM so Microsoft Excel renders Khmer/Unicode text properly
-        sb.append('\uFEFF');
-        List<String> headers = columns.stream().map(ColumnInfo::name).toList();
-        for (int i = 0; i < headers.size(); i++) {
-            if (i > 0) sb.append(',');
-            sb.append(escapeCsv(headers.get(i)));
-        }
-        sb.append("\r\n");
-
-        for (Map<String, Object> row : rows) {
-            for (int i = 0; i < headers.size(); i++) {
-                if (i > 0) sb.append(',');
-                Object val = row.get(headers.get(i));
-                sb.append(escapeCsv(val != null ? String.valueOf(val) : ""));
-            }
-            sb.append("\r\n");
-        }
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
-    }
-
-    private static String escapeCsv(String value) {
-        if (value == null) return "";
-        String safe = value;
-        // Mitigate spreadsheet formula injection when CSV is opened in Excel/LibreOffice
-        if (!safe.isEmpty()) {
-            char first = safe.charAt(0);
-            if (first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r'
-                    || (first == '-' && (safe.length() == 1 || !Character.isDigit(safe.charAt(1))))) {
-                safe = "'" + safe;
-            }
-        }
-        boolean needsQuotes = safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r");
-        if (!needsQuotes) return safe;
-        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private static String quoteIdent(String identifier, boolean isPostgres) {

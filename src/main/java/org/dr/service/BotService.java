@@ -119,6 +119,7 @@ public class BotService {
 
         User botUser = User.builder()
                 .username(normalizedUsername)
+                .displayName(request.name().trim())
                 .email(syntheticEmail)
                 .passwordHash(passwordEncoder.encode(generateSecureRandomString(32)))
                 .role(UserRole.USER)
@@ -163,7 +164,12 @@ public class BotService {
             if (!bot.isOfficial() && !bot.isSystem()) {
                 org.dr.service.security.ReservedIdentityValidator.assertNotReserved(request.name(), "bot name");
             }
-            bot.setName(request.name().trim());
+            String trimmedName = request.name().trim();
+            bot.setName(trimmedName);
+            if (bot.getBotUser() != null) {
+                bot.getBotUser().setDisplayName(trimmedName);
+                userRepository.save(bot.getBotUser());
+            }
         }
         if (request.description() != null) {
             bot.setDescription(request.description().isBlank() ? null : request.description().trim());

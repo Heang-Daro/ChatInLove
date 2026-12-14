@@ -376,6 +376,21 @@ public class BotService {
         return toBotResponse(refreshed);
     }
 
+    @Transactional(readOnly = true)
+    public List<BotResponse> getFeaturedBots() {
+        return botRepository.findFeaturedActiveBotsWithUser().stream()
+                .map(this::toPublicBotResponse)
+                .toList();
+    }
+
+    @Transactional
+    public BotResponse setBotFeatured(String botId, boolean featured) {
+        Bot bot = botRepository.findByIdWithUser(botId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot not found"));
+        bot.setFeatured(featured);
+        return toBotResponse(botRepository.save(bot));
+    }
+
     @Transactional
     public BotResponse setBotVerified(String botId, boolean verified) {
         Bot bot = botRepository.findByIdWithUser(botId)
@@ -409,6 +424,29 @@ public class BotService {
                 .autoReplyRules(bot.getAutoReplyRules() != null ? List.copyOf(bot.getAutoReplyRules()) : List.of())
                 .isActive(bot.isActive())
                 .isVerified(bot.isVerified())
+                .isFeatured(bot.isFeatured())
+                .allowCalls(bot.isAllowCalls())
+                .allowVoice(bot.isAllowVoice())
+                .allowFiles(bot.isAllowFiles())
+                .allowGroupInvite(bot.isAllowGroupInvite())
+                .createdAt(bot.getCreatedAt())
+                .updatedAt(bot.getUpdatedAt())
+                .build();
+    }
+
+    private BotResponse toPublicBotResponse(Bot bot) {
+        User botUser = bot.getBotUser();
+        return BotResponse.builder()
+                .id(bot.getId())
+                .botUserId(botUser.getId())
+                .name(bot.getName())
+                .username(botUser.getUsername())
+                .profileImageUrl(botUser.getProfileImageUrl())
+                .description(bot.getDescription())
+                .commands(bot.getCommands() != null ? List.copyOf(bot.getCommands()) : List.of())
+                .isActive(bot.isActive())
+                .isVerified(bot.isVerified())
+                .isFeatured(bot.isFeatured())
                 .allowCalls(bot.isAllowCalls())
                 .allowVoice(bot.isAllowVoice())
                 .allowFiles(bot.isAllowFiles())

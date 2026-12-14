@@ -36,6 +36,9 @@ public interface BotRepository extends JpaRepository<Bot, String> {
     @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.isOfficial = true ORDER BY b.createdAt ASC")
     List<Bot> findAllByIsOfficialTrueWithUser();
 
+    @Query("SELECT b FROM Bot b JOIN FETCH b.botUser WHERE b.isFeatured = true AND b.isActive = true ORDER BY b.name ASC")
+    List<Bot> findFeaturedActiveBotsWithUser();
+
     default Optional<Bot> findByIsOfficialTrueWithUser() {
         return findAllByIsOfficialTrueWithUser().stream().findFirst();
     }

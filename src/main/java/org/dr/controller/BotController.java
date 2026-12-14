@@ -42,6 +42,11 @@ public class BotController {
         return ResponseEntity.ok(botService.getMyBots(currentUser));
     }
 
+    @GetMapping("/featured")
+    public ResponseEntity<List<BotResponse>> getFeaturedBots() {
+        return ResponseEntity.ok(botService.getFeaturedBots());
+    }
+
     @PutMapping("/{botId}/settings")
     public ResponseEntity<BotResponse> updateBotSettings(
             @PathVariable String botId,

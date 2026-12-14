@@ -133,6 +133,18 @@ public class AdminDashboardController {
         return ResponseEntity.ok(botService.setBotVerified(botId, verified));
     }
 
+    @PatchMapping("/bots/{botId}/featured")
+    public ResponseEntity<Object> featureBot(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String botId,
+            @RequestBody Map<String, Boolean> body) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        boolean featured = body == null || Boolean.TRUE.equals(body.getOrDefault("featured", Boolean.TRUE));
+        return ResponseEntity.ok(botService.setBotFeatured(botId, featured));
+    }
+
     @GetMapping("/billing/orders")
     public ResponseEntity<Object> listBillingOrders(
             @AuthenticationPrincipal User principal,

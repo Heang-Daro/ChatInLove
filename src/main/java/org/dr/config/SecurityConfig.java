@@ -56,10 +56,10 @@ public class SecurityConfig {
     private final SecurityRateLimitFilter securityRateLimitFilter;
     private final SocSecurityService socSecurityService;
 
-    @Value("${app.security.admin-allowed-origins:https://chartinlovebackend.onrender.com,http://localhost:2026,http://127.0.0.1:2026}")
+    @Value("${app.security.admin-allowed-origins:https://api.in-love.workers.dev,https://chartinlovebackend.onrender.com,http://localhost:2026,http://127.0.0.1:2026}")
     private String adminAllowedOrigins;
 
-    @Value("${app.security.cors-allowed-origins:https://chartinlovebackend.onrender.com,http://localhost:2026,http://localhost:3000,http://localhost:5173,http://127.0.0.1:2026,http://127.0.0.1:5173}")
+    @Value("${app.security.cors-allowed-origins:https://api.in-love.workers.dev,https://api.bot-3cc.workers.dev,https://chartinlovebackend.onrender.com,http://localhost:2026,http://localhost:3000,http://localhost:5173,http://127.0.0.1:2026,http://127.0.0.1:5173}")
     private String apiAllowedOrigins;
 
     @Bean

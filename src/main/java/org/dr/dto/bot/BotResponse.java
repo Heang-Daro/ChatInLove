@@ -11,6 +11,7 @@ public record BotResponse(
         String botUserId,
         String name,
         String username,
+        String profileImageUrl,
         String description,
         String ownerId,
         String botToken,

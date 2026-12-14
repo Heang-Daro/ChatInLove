@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -47,6 +48,14 @@ public class BotController {
             @AuthenticationPrincipal User currentUser,
             @Valid @RequestBody UpdateBotSettingsRequest request) {
         return ResponseEntity.ok(botService.updateBotSettings(botId, currentUser, request));
+    }
+
+    @PostMapping(value = "/{botId}/profile-image", consumes = "multipart/form-data")
+    public ResponseEntity<BotResponse> updateBotProfileImage(
+            @PathVariable String botId,
+            @AuthenticationPrincipal User currentUser,
+            @RequestParam("file") MultipartFile file) {
+        return ResponseEntity.ok(botService.updateBotProfileImage(botId, currentUser, file));
     }
 
     @PostMapping("/{botId}/regenerate-token")

@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,7 @@ public class BotService {
     private final MessageRepository messageRepository;
     private final PasswordEncoder passwordEncoder;
     private final SocSecurityService socSecurityService;
+    private final ProfileMediaService profileMediaService;
 
     @Value("${app.bots.allow-insecure-webhooks:false}")
     private boolean allowInsecureWebhooks;
@@ -62,7 +64,8 @@ public class BotService {
                       ConversationMemberRepository conversationMemberRepository,
                       MessageRepository messageRepository,
                       PasswordEncoder passwordEncoder,
-                      SocSecurityService socSecurityService) {
+                      SocSecurityService socSecurityService,
+                      ProfileMediaService profileMediaService) {
         this.botRepository = botRepository;
         this.userRepository = userRepository;
         this.conversationRepository = conversationRepository;
@@ -70,6 +73,19 @@ public class BotService {
         this.messageRepository = messageRepository;
         this.passwordEncoder = passwordEncoder;
         this.socSecurityService = socSecurityService;
+        this.profileMediaService = profileMediaService;
+    }
+
+    /** Backwards-compatible constructor for tests without ProfileMediaService. */
+    public BotService(BotRepository botRepository,
+                      UserRepository userRepository,
+                      ConversationRepository conversationRepository,
+                      ConversationMemberRepository conversationMemberRepository,
+                      MessageRepository messageRepository,
+                      PasswordEncoder passwordEncoder,
+                      SocSecurityService socSecurityService) {
+        this(botRepository, userRepository, conversationRepository, conversationMemberRepository,
+                messageRepository, passwordEncoder, socSecurityService, null);
     }
 
     public BotService(BotRepository botRepository,
@@ -338,6 +354,29 @@ public class BotService {
     }
 
     @Transactional
+    public BotResponse updateBotProfileImage(String botId, User currentUser, MultipartFile file) {
+        if (profileMediaService == null) {
+            throw new IllegalStateException("Profile media service is not available");
+        }
+        Bot bot = botRepository.findByIdWithUser(botId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot not found"));
+        User botUser = bot.getBotUser();
+        boolean isOwner = currentUser != null && botUser.getOwnerId() != null
+                && botUser.getOwnerId().equals(currentUser.getId());
+        boolean isAdmin = currentUser != null && socSecurityService.isAdminUser(currentUser);
+        if (!isOwner && !isAdmin) {
+            throw new UnauthorizedException("Only the bot owner can update this bot's profile image");
+        }
+        if ((bot.isOfficial() || bot.isSystem()) && !isAdmin) {
+            throw new UnauthorizedException("System or official bot profile cannot be modified");
+        }
+        profileMediaService.uploadProfileImage(botUser.getId(), file);
+        Bot refreshed = botRepository.findByIdWithUser(botId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot not found"));
+        return toBotResponse(refreshed);
+    }
+
+    @Transactional
     public BotResponse setBotVerified(String botId, boolean verified) {
         Bot bot = botRepository.findByIdWithUser(botId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bot not found"));
@@ -360,6 +399,7 @@ public class BotService {
                 .botUserId(botUser.getId())
                 .name(bot.getName())
                 .username(botUser.getUsername())
+                .profileImageUrl(botUser.getProfileImageUrl())
                 .description(bot.getDescription())
                 .ownerId(botUser.getOwnerId())
                 .botToken(rawToken)

@@ -111,6 +111,14 @@ public class BotEntitlementService {
         return userRepository.save(user);
     }
 
+    @Transactional
+    public void resetMonthlyQuota(String userId) {
+        if (!userRepository.existsById(userId)) {
+            throw new ResourceNotFoundException("User not found: " + userId);
+        }
+        quotaRepository.deleteByUserIdAndPeriodKey(userId, currentPeriodKey());
+    }
+
     private static String currentPeriodKey() {
         return PERIOD_FORMATTER.format(Instant.now());
     }

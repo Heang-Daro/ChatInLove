@@ -9,4 +9,5 @@ import java.util.Optional;
 @Repository
 public interface BotUsageQuotaRepository extends JpaRepository<BotUsageQuota, String> {
     Optional<BotUsageQuota> findByBotIdAndUserIdAndPeriodKey(String botId, String userId, String periodKey);
+    void deleteByUserIdAndPeriodKey(String userId, String periodKey);
 }

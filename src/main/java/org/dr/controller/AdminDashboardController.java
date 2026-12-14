@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -102,6 +103,17 @@ public class AdminDashboardController {
                 "planTier", updated.getPlanTier().name(),
                 "planExpiresAt", updated.getPlanExpiresAt() != null ? updated.getPlanExpiresAt().toString() : ""
         ));
+    }
+
+    @DeleteMapping("/users/{userId}/bot-quota")
+    public ResponseEntity<Object> resetUserBotQuota(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String userId) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        botEntitlementService.resetMonthlyQuota(userId);
+        return ResponseEntity.ok(Map.of("userId", userId, "reset", true));
     }
 
     @PatchMapping("/bots/{botId}/verify")

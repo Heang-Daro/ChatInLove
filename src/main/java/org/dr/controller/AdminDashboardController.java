@@ -5,10 +5,13 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.dr.dto.request.UpdateUserPlanRequest;
 import org.dr.model.User;
+import org.dr.model.enums.PaymentOrderStatus;
 import org.dr.service.AdminDashboardService;
 import org.dr.service.BotEntitlementService;
 import org.dr.service.BotService;
 import org.dr.service.SocSecurityService;
+import org.dr.service.billing.BillingService;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -17,6 +20,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -37,6 +41,7 @@ public class AdminDashboardController {
     private final SocSecurityService socSecurityService;
     private final BotEntitlementService botEntitlementService;
     private final BotService botService;
+    private final BillingService billingService;
 
     @GetMapping("/overview")
     public ResponseEntity<Map<String, Object>> getOverview(
@@ -126,6 +131,40 @@ public class AdminDashboardController {
         if (guard != null) return guard;
         boolean verified = body == null || Boolean.TRUE.equals(body.getOrDefault("verified", Boolean.TRUE));
         return ResponseEntity.ok(botService.setBotVerified(botId, verified));
+    }
+
+    @GetMapping("/billing/orders")
+    public ResponseEntity<Object> listBillingOrders(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @RequestParam(required = false) PaymentOrderStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        return ResponseEntity.ok(billingService.getOrdersForAdmin(status, PageRequest.of(page, Math.min(100, Math.max(1, size)))));
+    }
+
+    @PostMapping("/billing/orders/{orderId}/approve")
+    public ResponseEntity<Object> approveBillingOrder(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String orderId,
+            @RequestBody(required = false) Map<String, String> body) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        String txHash = body != null ? body.get("externalTxHash") : null;
+        return ResponseEntity.ok(billingService.approveOrderByAdmin(orderId, txHash));
+    }
+
+    @PostMapping("/billing/orders/{orderId}/reject")
+    public ResponseEntity<Object> rejectBillingOrder(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String orderId) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        return ResponseEntity.ok(billingService.rejectOrderByAdmin(orderId));
     }
 
     private ResponseEntity<Object> checkAdmin(User principal, HttpServletRequest request) {

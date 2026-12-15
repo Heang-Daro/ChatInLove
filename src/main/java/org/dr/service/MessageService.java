@@ -551,6 +551,52 @@ public class MessageService {
     }
 
     /**
+     * Broadcasts a typing/recording indicator from a bot to the target conversation's
+     * STOMP typing topic ({@code /topic/conversations/{conversationId}/typing}).
+     */
+    @Transactional(readOnly = true)
+    public String sendBotChatAction(String botUserId, String chatId, boolean isTyping) {
+        if (chatId == null || chatId.isBlank()) {
+            throw new IllegalArgumentException("chatId is required");
+        }
+        String trimmedChatId = chatId.trim();
+        User botUser = userRepository.findById(botUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot user not found"));
+
+        String targetConversationId;
+        if (userRepository.existsById(trimmedChatId)) {
+            if (botUserId.equals(trimmedChatId)) {
+                throw new IllegalArgumentException("Bot cannot message itself");
+            }
+            String minId = botUserId.compareTo(trimmedChatId) < 0 ? botUserId : trimmedChatId;
+            String maxId = botUserId.compareTo(trimmedChatId) < 0 ? trimmedChatId : botUserId;
+            Conversation conv = conversationRepository.findByPrivateKey(minId + "_" + maxId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+            targetConversationId = conv.getId();
+        } else if (conversationRepository.existsById(trimmedChatId)) {
+            boolean isMember = conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(
+                    trimmedChatId, botUserId);
+            if (!isMember) {
+                throw new UnauthorizedException("Bot is not an active member of this conversation");
+            }
+            targetConversationId = trimmedChatId;
+        } else {
+            throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
+        }
+
+        messagingTemplate.convertAndSend(
+                "/topic/conversations/" + targetConversationId + "/typing",
+                java.util.Map.of(
+                        "userId", botUserId,
+                        "username", botUser.getUsername(),
+                        "conversationId", targetConversationId,
+                        "isTyping", isTyping
+                )
+        );
+        return targetConversationId;
+    }
+
+    /**
      * Sends a message from a Bot user to either a target user ID (creating/reusing an
      * auto-accepted private conversation) or an existing conversation ID that the bot belongs to.
      */

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.dr.dto.bot.BotChatActionRequest;
 import org.dr.dto.bot.BotEntitlementResponse;
 import org.dr.dto.bot.BotProfileResponse;
 import org.dr.dto.bot.BotSendMessageRequest;
@@ -83,6 +84,29 @@ public class BotGatewayController {
                 request.fileSize()
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/sendChatAction")
+    public ResponseEntity<java.util.Map<String, Object>> sendChatAction(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @Valid @RequestBody BotChatActionRequest request) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        String normalizedAction = request.action() == null ? "TYPING" : request.action().trim().toUpperCase();
+        boolean isTyping = request.isTyping() != null
+                ? request.isTyping()
+                : !("STOP_TYPING".equals(normalizedAction) || "CANCEL".equals(normalizedAction));
+        String conversationId = messageService.sendBotChatAction(
+                bot.getBotUser().getId(),
+                request.chatId(),
+                isTyping
+        );
+        return ResponseEntity.ok(java.util.Map.of(
+                "ok", true,
+                "conversationId", conversationId,
+                "action", normalizedAction,
+                "isTyping", isTyping
+        ));
     }
 
     @PostMapping(value = "/sendMedia", consumes = "multipart/form-data")

@@ -97,6 +97,10 @@ public class Bot {
     @Builder.Default
     private boolean allowGroupInvite = true;
 
+    @Column(name = "receive_all_group_messages", nullable = false)
+    @Builder.Default
+    private boolean receiveAllGroupMessages = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

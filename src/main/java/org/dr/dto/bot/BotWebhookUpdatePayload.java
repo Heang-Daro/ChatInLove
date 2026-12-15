@@ -19,6 +19,7 @@ public record BotWebhookUpdatePayload(
             String messageId,
             String chatId,
             String conversationId,
+            String conversationType,
             WebhookSender sender,
             String text,
             String messageType,
@@ -26,6 +27,8 @@ public record BotWebhookUpdatePayload(
             String fileName,
             String mimeType,
             Long fileSize,
+            String replyToMessageId,
+            String replyToSenderId,
             String callbackData,
             Instant sentAt
     ) {}

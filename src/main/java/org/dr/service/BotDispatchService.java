@@ -104,6 +104,13 @@ public class BotDispatchService {
             return;
         }
 
+        boolean isGroup = event.conversationType() == ConversationType.GROUP;
+        boolean isSlashCommand = event.text() != null && event.text().trim().startsWith("/");
+        boolean hasCallbackData = event.callbackData() != null && !event.callbackData().isBlank();
+        if (isGroup && !isSlashCommand && !hasCallbackData && !bot.isReceiveAllGroupMessages()) {
+            return;
+        }
+
         String targetChatId = resolveReplyChatId(event);
 
         // 0. Built-in native SOC & Admin Operations handler for @system_bot
@@ -146,6 +153,7 @@ public class BotDispatchService {
                         .messageId(event.messageId())
                         .chatId(chatId)
                         .conversationId(event.conversationId())
+                        .conversationType(event.conversationType() != null ? event.conversationType().name() : null)
                         .sender(BotWebhookUpdatePayload.WebhookSender.builder()
                                 .id(event.senderId())
                                 .name(event.senderName())
@@ -157,6 +165,8 @@ public class BotDispatchService {
                         .fileName(event.fileName())
                         .mimeType(event.mimeType())
                         .fileSize(event.fileSize())
+                        .replyToMessageId(event.replyToMessageId())
+                        .replyToSenderId(event.replyToSenderId())
                         .callbackData(event.callbackData())
                         .sentAt(event.sentAt())
                         .build())

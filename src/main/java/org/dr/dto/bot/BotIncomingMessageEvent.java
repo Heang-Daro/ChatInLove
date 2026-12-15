@@ -25,10 +25,12 @@ public record BotIncomingMessageEvent(
         String fileName,
         String mimeType,
         Long fileSize,
+        String replyToMessageId,
+        String replyToSenderId,
         String callbackData,
         Instant sentAt
 ) {
-    /** Backwards-compatible constructor without media/plan fields. */
+    /** Backwards-compatible constructor without media/plan/reply fields. */
     public BotIncomingMessageEvent(
             String messageId,
             String conversationId,
@@ -40,6 +42,6 @@ public record BotIncomingMessageEvent(
             String callbackData,
             Instant sentAt) {
         this(messageId, conversationId, conversationType, botUserId, senderId, senderName,
-                null, text, "TEXT", null, null, null, null, callbackData, sentAt);
+                null, text, "TEXT", null, null, null, null, null, null, callbackData, sentAt);
     }
 }

@@ -26,7 +26,8 @@ public record UpdateBotSettingsRequest(
         Boolean allowCalls,
         Boolean allowVoice,
         Boolean allowFiles,
-        Boolean allowGroupInvite
+        Boolean allowGroupInvite,
+        Boolean receiveAllGroupMessages
 ) {
     public UpdateBotSettingsRequest(
             String name,
@@ -36,6 +37,21 @@ public record UpdateBotSettingsRequest(
             List<BotCommandDto> commands,
             List<BotAutoReplyRuleDto> autoReplyRules,
             Boolean isActive) {
-        this(name, description, webhookUrl, webhookSecret, commands, autoReplyRules, isActive, null, null, null, null);
+        this(name, description, webhookUrl, webhookSecret, commands, autoReplyRules, isActive, null, null, null, null, null);
+    }
+
+    public UpdateBotSettingsRequest(
+            String name,
+            String description,
+            String webhookUrl,
+            String webhookSecret,
+            List<BotCommandDto> commands,
+            List<BotAutoReplyRuleDto> autoReplyRules,
+            Boolean isActive,
+            Boolean allowCalls,
+            Boolean allowVoice,
+            Boolean allowFiles,
+            Boolean allowGroupInvite) {
+        this(name, description, webhookUrl, webhookSecret, commands, autoReplyRules, isActive, allowCalls, allowVoice, allowFiles, allowGroupInvite, null);
     }
 }

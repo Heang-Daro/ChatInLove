@@ -215,6 +215,9 @@ public class BotService {
         if (request.allowGroupInvite() != null) {
             bot.setAllowGroupInvite(request.allowGroupInvite());
         }
+        if (request.receiveAllGroupMessages() != null) {
+            bot.setReceiveAllGroupMessages(request.receiveAllGroupMessages());
+        }
 
         bot = botRepository.save(bot);
         log.info("[BotPlatform] Updated settings for bot {} (active={}, hasWebhook={})",
@@ -435,6 +438,7 @@ public class BotService {
                 .allowVoice(bot.isAllowVoice())
                 .allowFiles(bot.isAllowFiles())
                 .allowGroupInvite(bot.isAllowGroupInvite())
+                .receiveAllGroupMessages(bot.isReceiveAllGroupMessages())
                 .createdAt(bot.getCreatedAt())
                 .updatedAt(bot.getUpdatedAt())
                 .build();
@@ -457,6 +461,7 @@ public class BotService {
                 .allowVoice(bot.isAllowVoice())
                 .allowFiles(bot.isAllowFiles())
                 .allowGroupInvite(bot.isAllowGroupInvite())
+                .receiveAllGroupMessages(bot.isReceiveAllGroupMessages())
                 .createdAt(bot.getCreatedAt())
                 .updatedAt(bot.getUpdatedAt())
                 .build();

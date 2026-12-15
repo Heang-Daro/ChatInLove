@@ -271,18 +271,19 @@ public class MessageService {
         // Trigger asynchronous Bot Platform dispatch (strictly skip when sender is a bot to prevent infinite loops)
         if (!sender.isBot() && !encrypted && msgType != MessageType.CALL && msgType != MessageType.SYSTEM) {
             String callbackData = extractCallbackData(request, metadata);
-            boolean isGroup = conversation.getType() == ConversationType.GROUP;
-            boolean isSlashCommand = storedContent != null && storedContent.trim().startsWith("/");
-            boolean hasCallbackData = callbackData != null && !callbackData.isBlank();
+            String replyToId = extractMetadataString(metadata, "replyToMessageId", null);
+            String replyToSenderId = null;
+            if (replyToId != null) {
+                replyToSenderId = messageRepository.findById(replyToId)
+                        .map(m -> m.getSender() != null ? m.getSender().getId() : null)
+                        .orElse(null);
+            }
 
             for (var member : members) {
                 if (member.getLeftAt() == null
                         && member.getUser() != null
                         && member.getUser().isBot()
                         && !member.getUser().getId().equals(senderId)) {
-                    if (isGroup && !isSlashCommand && !hasCallbackData) {
-                        continue;
-                    }
                     String senderPlan = (sender.getPlanTier() == org.dr.model.enums.PlanTier.PREMIUM
                             && (sender.getPlanExpiresAt() == null || sender.getPlanExpiresAt().isAfter(Instant.now())))
                             ? org.dr.model.enums.PlanTier.PREMIUM.name()
@@ -308,6 +309,8 @@ public class MessageService {
                             .fileName(eventFileName)
                             .mimeType(eventMimeType)
                             .fileSize(eventFileSize)
+                            .replyToMessageId(replyToId)
+                            .replyToSenderId(replyToSenderId)
                             .callbackData(callbackData)
                             .sentAt(message.getCreatedAt())
                             .build());

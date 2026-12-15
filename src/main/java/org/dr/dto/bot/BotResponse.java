@@ -26,6 +26,7 @@ public record BotResponse(
         boolean allowVoice,
         boolean allowFiles,
         boolean allowGroupInvite,
+        boolean receiveAllGroupMessages,
         Instant createdAt,
         Instant updatedAt
 ) {}

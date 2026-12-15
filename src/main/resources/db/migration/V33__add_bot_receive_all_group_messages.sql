@@ -1,0 +1,1 @@
+ALTER TABLE bots ADD COLUMN receive_all_group_messages BOOLEAN NOT NULL DEFAULT FALSE;

@@ -109,6 +109,23 @@ public class BotGatewayController {
         ));
     }
 
+    @PostMapping("/markRead")
+    public ResponseEntity<java.util.Map<String, Object>> markRead(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @Valid @RequestBody BotChatActionRequest request) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        String conversationId = messageService.markBotConversationAsRead(
+                bot.getBotUser().getId(),
+                request.chatId()
+        );
+        return ResponseEntity.ok(java.util.Map.of(
+                "ok", true,
+                "conversationId", conversationId,
+                "isRead", true
+        ));
+    }
+
     @PostMapping(value = "/sendMedia", consumes = "multipart/form-data")
     public ResponseEntity<MessageResponse> sendMedia(
             HttpServletRequest httpRequest,

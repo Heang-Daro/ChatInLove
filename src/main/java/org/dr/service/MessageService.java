@@ -546,42 +546,29 @@ public class MessageService {
             throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
         }
 
+        String targetConversationId = resolveBotTargetConversationId(botUserId, trimmedChatId);
+        markBotConversationReadInternal(botUserId, targetConversationId);
+
         return sendBotMediaOrTextExcludingDevice(
                 botUserId, trimmedChatId, text, buttons, messageType, mediaUrl, fileName, mimeType, fileSize, null);
     }
 
     /**
      * Broadcasts a typing/recording indicator from a bot to the target conversation's
-     * STOMP typing topic ({@code /topic/conversations/{conversationId}/typing}).
+     * STOMP typing topic ({@code /topic/conversations/{conversationId}/typing}),
+     * and marks prior messages as read when the bot begins typing.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public String sendBotChatAction(String botUserId, String chatId, boolean isTyping) {
         if (chatId == null || chatId.isBlank()) {
             throw new IllegalArgumentException("chatId is required");
         }
-        String trimmedChatId = chatId.trim();
+        String targetConversationId = resolveBotTargetConversationId(botUserId, chatId.trim());
         User botUser = userRepository.findById(botUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bot user not found"));
 
-        String targetConversationId;
-        if (userRepository.existsById(trimmedChatId)) {
-            if (botUserId.equals(trimmedChatId)) {
-                throw new IllegalArgumentException("Bot cannot message itself");
-            }
-            String minId = botUserId.compareTo(trimmedChatId) < 0 ? botUserId : trimmedChatId;
-            String maxId = botUserId.compareTo(trimmedChatId) < 0 ? trimmedChatId : botUserId;
-            Conversation conv = conversationRepository.findByPrivateKey(minId + "_" + maxId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
-            targetConversationId = conv.getId();
-        } else if (conversationRepository.existsById(trimmedChatId)) {
-            boolean isMember = conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(
-                    trimmedChatId, botUserId);
-            if (!isMember) {
-                throw new UnauthorizedException("Bot is not an active member of this conversation");
-            }
-            targetConversationId = trimmedChatId;
-        } else {
-            throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
+        if (isTyping) {
+            markBotConversationReadInternal(botUserId, targetConversationId, botUser.getUsername());
         }
 
         messagingTemplate.convertAndSend(
@@ -594,6 +581,65 @@ public class MessageService {
                 )
         );
         return targetConversationId;
+    }
+
+    /**
+     * Explicitly marks all prior messages in a conversation as read by the bot.
+     */
+    @Transactional
+    public String markBotConversationAsRead(String botUserId, String chatId) {
+        if (chatId == null || chatId.isBlank()) {
+            throw new IllegalArgumentException("chatId is required");
+        }
+        String targetConversationId = resolveBotTargetConversationId(botUserId, chatId.trim());
+        User botUser = userRepository.findById(botUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot user not found"));
+        markBotConversationReadInternal(botUserId, targetConversationId, botUser.getUsername());
+        return targetConversationId;
+    }
+
+    private void markBotConversationReadInternal(String botUserId, String conversationId) {
+        String username = userRepository.findById(botUserId).map(User::getUsername).orElse("bot");
+        markBotConversationReadInternal(botUserId, conversationId, username);
+    }
+
+    private void markBotConversationReadInternal(String botUserId, String conversationId, String botUsername) {
+        messageRepository.markAllAsRead(conversationId);
+        try {
+            messagingTemplate.convertAndSend(
+                    "/topic/conversations/" + conversationId + "/read",
+                    java.util.Map.of(
+                            "conversationId", conversationId,
+                            "userId", botUserId,
+                            "username", botUsername,
+                            "isRead", true
+                    )
+            );
+        } catch (Exception e) {
+            log.debug("Could not broadcast bot read receipt for {}: {}", conversationId, e.getMessage());
+        }
+    }
+
+    private String resolveBotTargetConversationId(String botUserId, String trimmedChatId) {
+        if (userRepository.existsById(trimmedChatId)) {
+            if (botUserId.equals(trimmedChatId)) {
+                throw new IllegalArgumentException("Bot cannot message itself");
+            }
+            String minId = botUserId.compareTo(trimmedChatId) < 0 ? botUserId : trimmedChatId;
+            String maxId = botUserId.compareTo(trimmedChatId) < 0 ? trimmedChatId : botUserId;
+            Conversation conv = conversationRepository.findByPrivateKey(minId + "_" + maxId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Conversation not found"));
+            return conv.getId();
+        }
+        if (conversationRepository.existsById(trimmedChatId)) {
+            boolean isMember = conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(
+                    trimmedChatId, botUserId);
+            if (!isMember) {
+                throw new UnauthorizedException("Bot is not an active member of this conversation");
+            }
+            return trimmedChatId;
+        }
+        throw new ResourceNotFoundException("Target chat or user not found: " + trimmedChatId);
     }
 
     /**

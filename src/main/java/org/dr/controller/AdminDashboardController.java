@@ -3,6 +3,7 @@ package org.dr.controller;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.dr.dto.bot.AdminOwnBotConfigRequest;
 import org.dr.dto.request.UpdateUserPlanRequest;
 import org.dr.model.User;
 import org.dr.model.enums.PaymentOrderStatus;
@@ -119,6 +120,26 @@ public class AdminDashboardController {
         if (guard != null) return guard;
         botEntitlementService.resetMonthlyQuota(userId);
         return ResponseEntity.ok(Map.of("userId", userId, "reset", true));
+    }
+
+    @GetMapping("/my-bots")
+    public ResponseEntity<Object> getMyAdminBots(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        return ResponseEntity.ok(botService.getAdminOwnBots(principal));
+    }
+
+    @PostMapping("/my-bots/{botId}")
+    public ResponseEntity<Object> updateMyAdminBot(
+            @AuthenticationPrincipal User principal,
+            HttpServletRequest request,
+            @PathVariable String botId,
+            @RequestBody AdminOwnBotConfigRequest body) {
+        ResponseEntity<Object> guard = checkAdmin(principal, request);
+        if (guard != null) return guard;
+        return ResponseEntity.ok(botService.updateAdminOwnBotConfig(botId, principal, body));
     }
 
     @PatchMapping("/bots/{botId}/verify")

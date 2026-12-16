@@ -425,6 +425,72 @@ public class BotService {
         return toBotResponse(botRepository.save(bot));
     }
 
+    @Transactional(readOnly = true)
+    public List<AdminOwnBotResponse> getAdminOwnBots(User admin) {
+        if (admin == null || admin.getId() == null) {
+            return List.of();
+        }
+        return botRepository.findByOwnerIdOrderByCreatedAtDesc(admin.getId()).stream()
+                .map(this::toAdminOwnBotResponse)
+                .toList();
+    }
+
+    @Transactional
+    public AdminOwnBotResponse updateAdminOwnBotConfig(String botId, User admin, AdminOwnBotConfigRequest request) {
+        if (admin == null || admin.getRole() != UserRole.ADMIN) {
+            throw new UnauthorizedException("Admin role required");
+        }
+        Bot bot = botRepository.findByIdWithUser(botId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bot not found"));
+        String ownerId = bot.getBotUser() != null ? bot.getBotUser().getOwnerId() : null;
+        if (!admin.getId().equals(ownerId)) {
+            throw new UnauthorizedException("You can only configure bots owned by your own admin account");
+        }
+        if (request != null) {
+            if (request.isActive() != null) bot.setActive(request.isActive());
+            if (request.isOfficial() != null) bot.setOfficial(request.isOfficial());
+            if (request.isVerified() != null) {
+                bot.setVerified(request.isVerified());
+                if (bot.getBotUser() != null) {
+                    bot.getBotUser().setVerified(request.isVerified());
+                    userRepository.save(bot.getBotUser());
+                }
+            }
+            if (request.isFeatured() != null) bot.setFeatured(request.isFeatured());
+            if (request.receiveAllGroupMessages() != null) bot.setReceiveAllGroupMessages(request.receiveAllGroupMessages());
+            if (request.allowVoice() != null) bot.setAllowVoice(request.allowVoice());
+            if (request.allowFiles() != null) bot.setAllowFiles(request.allowFiles());
+            if (request.allowCalls() != null) bot.setAllowCalls(request.allowCalls());
+            if (request.allowGroupInvite() != null) bot.setAllowGroupInvite(request.allowGroupInvite());
+        }
+        Bot saved = botRepository.save(bot);
+        log.info("[AdminDashboard] Admin {} updated own bot {} (official={}, verified={}, allGroup={})",
+                admin.getId(), saved.getId(), saved.isOfficial(), saved.isVerified(), saved.isReceiveAllGroupMessages());
+        return toAdminOwnBotResponse(saved);
+    }
+
+    private AdminOwnBotResponse toAdminOwnBotResponse(Bot bot) {
+        User botUser = bot.getBotUser();
+        return AdminOwnBotResponse.builder()
+                .id(bot.getId())
+                .botUserId(botUser.getId())
+                .name(bot.getName())
+                .username(botUser.getUsername())
+                .profileImageUrl(botUser.getProfileImageUrl())
+                .webhookUrl(bot.getWebhookUrl())
+                .isActive(bot.isActive())
+                .isOfficial(bot.isOfficial())
+                .isVerified(bot.isVerified())
+                .isFeatured(bot.isFeatured())
+                .receiveAllGroupMessages(bot.isReceiveAllGroupMessages())
+                .allowVoice(bot.isAllowVoice())
+                .allowFiles(bot.isAllowFiles())
+                .allowCalls(bot.isAllowCalls())
+                .allowGroupInvite(bot.isAllowGroupInvite())
+                .createdAt(bot.getCreatedAt())
+                .build();
+    }
+
     private BotResponse toBotResponse(Bot bot) {
         return toBotResponse(bot, null);
     }

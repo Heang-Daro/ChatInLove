@@ -26,6 +26,14 @@ export function createDashboardService(apiClient) {
 
     fetchCharts() {
       return apiClient.get("/api/dashboard/charts");
+    },
+
+    fetchMyAdminBots() {
+      return apiClient.get("/api/dashboard/my-bots");
+    },
+
+    updateMyAdminBot(botId, payload) {
+      return apiClient.post(`/api/dashboard/my-bots/${encodeURIComponent(botId)}`, payload);
     }
   };
 }

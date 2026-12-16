@@ -113,6 +113,11 @@
           មូលដ្ឋានទិន្នន័យ
           <span id="navDbBadge" class="nav-badge">-</span>
         </button>
+        <button class="nav-item" data-nav="my-bots">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 2v6"/><circle cx="9" cy="14" r="1.5"/><circle cx="15" cy="14" r="1.5"/></svg>
+          Bot របស់ខ្ញុំ
+          <span id="navMyBotsBadge" class="nav-badge">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-foot">
@@ -514,6 +519,20 @@
             </div>
           </div>
         </section>
+
+        <!-- ─── MY ADMIN BOTS TAB ──────────────────────────────── -->
+        <section id="tab-my-bots" class="hidden">
+          <div class="card">
+            <div class="card-head" style="flex-wrap:wrap;gap:12px;">
+              <div>
+                <h3 class="card-title">Bot របស់ខ្ញុំ (Admin Own Bots)</h3>
+                <div class="page-sub">បង្ហាញ និងកំណត់សិទ្ធិផ្លូវការ (Official / Voice / Group) តែសម្រាប់ Bot ដែលជាកម្មសិទ្ធិរបស់គណនី Admin កំពុងចូលប្រើប៉ុណ្ណោះ — មិនទាញយក Bot របស់ User ដទៃទេ។</div>
+              </div>
+              <button type="button" class="btn btn-sm" id="refreshMyBotsBtn">ទាញយក Bot របស់ខ្ញុំ</button>
+            </div>
+            <div id="myBotsContainer"></div>
+          </div>
+        </section>
       </main>
     </div>
 
@@ -538,6 +557,10 @@
       <button type="button" class="nav-item mobile-tab-btn" data-nav="database">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
         <span>ទិន្នន័យ</span>
+      </button>
+      <button type="button" class="nav-item mobile-tab-btn" data-nav="my-bots">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 2v6"/><circle cx="9" cy="14" r="1.5"/><circle cx="15" cy="14" r="1.5"/></svg>
+        <span>Bot ខ្ញុំ</span>
       </button>
     </nav>
   </div>

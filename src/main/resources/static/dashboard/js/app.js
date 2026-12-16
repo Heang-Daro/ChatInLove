@@ -14,6 +14,7 @@ import { createSocView } from "./views/socView.js";
 import { createLiveMonitorView } from "./views/liveMonitorView.js";
 import { createDirectoryView } from "./views/directoryView.js";
 import { createDatabaseView } from "./views/databaseView.js";
+import { createMyBotsView } from "./views/myBotsView.js";
 
 /**
  * Composition Root (DIP / OCP).
@@ -100,8 +101,9 @@ const socView = createSocView();
 const liveMonitorView = createLiveMonitorView();
 const directoryView = createDirectoryView({ dashboardService, toast });
 const databaseView = createDatabaseView({ databaseService, toast });
+const myBotsView = createMyBotsView({ dashboardService, toast });
 
-const views = [overviewView, socView, liveMonitorView, directoryView, databaseView];
+const views = [overviewView, socView, liveMonitorView, directoryView, databaseView, myBotsView];
 const viewMap = new Map(views.map((v) => [v.id, v]));
 
 function closeMobileSidebar() {

@@ -179,13 +179,48 @@ public class FcmService {
                                                      MessageType messageType,
                                                      String content,
                                                      String excludedSessionId) {
+        sendChatNotificationExcludingSession(
+                recipientUserId, conversationId, messageId, senderId, senderName,
+                chatName, isEncrypted, messageType, content, excludedSessionId, false);
+    }
+
+    /**
+     * Send a HIGH-priority MENTION FCM push when a user is @mentioned in a group conversation.
+     */
+    public void sendMentionToUserExcludingSession(String recipientUserId,
+                                                  String conversationId,
+                                                  String messageId,
+                                                  String senderId,
+                                                  String senderName,
+                                                  String chatName,
+                                                  boolean isEncrypted,
+                                                  MessageType messageType,
+                                                  String content,
+                                                  String excludedSessionId) {
+        sendChatNotificationExcludingSession(
+                recipientUserId, conversationId, messageId, senderId, senderName,
+                chatName, isEncrypted, messageType, content, excludedSessionId, true);
+    }
+
+    private void sendChatNotificationExcludingSession(String recipientUserId,
+                                                      String conversationId,
+                                                      String messageId,
+                                                      String senderId,
+                                                      String senderName,
+                                                      String chatName,
+                                                      boolean isEncrypted,
+                                                      MessageType messageType,
+                                                      String content,
+                                                      String excludedSessionId,
+                                                      boolean isMention) {
+        String eventType = isMention ? "MENTION" : "NEW_MESSAGE";
         List<String> tokens = (excludedSessionId != null && !excludedSessionId.isBlank())
                 ? resolveFcmTokensForUserExcludingSession(recipientUserId, excludedSessionId)
                 : resolveFcmTokensForUser(recipientUserId);
-        log.info("[FCM] Preparing NEW_MESSAGE push for user={} conv={} (tokens={})",
-                recipientUserId, conversationId, tokens.size());
+        log.info("[FCM] Preparing {} push for user={} conv={} (tokens={})",
+                eventType, recipientUserId, conversationId, tokens.size());
         if (tokens.isEmpty()) {
-            log.info("[FCM] Skipping NEW_MESSAGE push for user={} (0 registered tokens)", recipientUserId);
+            log.info("[FCM] Skipping {} push for user={} (0 registered tokens)", eventType, recipientUserId);
             return;
         }
 
@@ -196,17 +231,27 @@ public class FcmService {
                 (chatName != null && !chatName.isBlank()) ? chatName : safeSender, 80);
 
         String rawPreview = isEncrypted
-                ? buildEncryptedNotificationPreview(messageType)
+                ? (isMention ? safeSender + " mentioned you" : buildEncryptedNotificationPreview(messageType))
                 : buildMessagePreview(content);
 
-        String title = truncateUtf8(
-                (chatName != null && !chatName.isBlank() && !chatName.equals(senderName))
-                        ? safeSender + " in " + safeChat
-                        : ((senderName != null && !senderName.isBlank()) ? safeSender : "New message"),
-                110);
+        String title;
+        if (isMention) {
+            title = truncateUtf8(
+                    (chatName != null && !chatName.isBlank() && !chatName.equals(senderName))
+                            ? safeSender + " mentioned you in " + safeChat
+                            : safeSender + " mentioned you",
+                    110);
+        } else {
+            title = truncateUtf8(
+                    (chatName != null && !chatName.isBlank() && !chatName.equals(senderName))
+                            ? safeSender + " in " + safeChat
+                            : ((senderName != null && !senderName.isBlank()) ? safeSender : "New message"),
+                    110);
+        }
 
         Map<String, String> data = new HashMap<>();
-        data.put("type", "NEW_MESSAGE");
+        data.put("type", eventType);
+        data.put("isMention", String.valueOf(isMention));
         data.put("messageType", messageType != null ? messageType.name() : MessageType.TEXT.name());
         data.put("conversationId", conversationId != null ? conversationId : "");
         data.put("messageId", messageId != null ? messageId : "");

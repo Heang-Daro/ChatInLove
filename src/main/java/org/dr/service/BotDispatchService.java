@@ -107,7 +107,8 @@ public class BotDispatchService {
         boolean isGroup = event.conversationType() == ConversationType.GROUP;
         boolean isSlashCommand = event.text() != null && event.text().trim().startsWith("/");
         boolean hasCallbackData = event.callbackData() != null && !event.callbackData().isBlank();
-        if (isGroup && !isSlashCommand && !hasCallbackData && !bot.isReceiveAllGroupMessages()) {
+        boolean isMentioned = isBotMentioned(bot, event);
+        if (isGroup && !isSlashCommand && !hasCallbackData && !isMentioned && !bot.isReceiveAllGroupMessages()) {
             return;
         }
 
@@ -146,6 +147,22 @@ public class BotDispatchService {
         }
     }
 
+    private static boolean isBotMentioned(Bot bot, BotIncomingMessageEvent event) {
+        if (Boolean.TRUE.equals(event.isMentioned())) {
+            return true;
+        }
+        if (event.mentionedUserIds() != null && event.botUserId() != null
+                && event.mentionedUserIds().contains(event.botUserId())) {
+            return true;
+        }
+        if (bot.getBotUser() != null && bot.getBotUser().getUsername() != null
+                && event.text() != null && !event.text().isBlank()) {
+            String handle = "@" + bot.getBotUser().getUsername().toLowerCase(Locale.ROOT);
+            return event.text().toLowerCase(Locale.ROOT).contains(handle);
+        }
+        return false;
+    }
+
     private void deliverWebhook(Bot bot, BotIncomingMessageEvent event, String chatId) {
         BotWebhookUpdatePayload payload = BotWebhookUpdatePayload.builder()
                 .updateId(event.messageId())
@@ -168,6 +185,10 @@ public class BotDispatchService {
                         .replyToMessageId(event.replyToMessageId())
                         .replyToSenderId(event.replyToSenderId())
                         .callbackData(event.callbackData())
+                        .mentionedUserIds(event.mentionedUserIds() != null && !event.mentionedUserIds().isEmpty()
+                                ? event.mentionedUserIds()
+                                : null)
+                        .isMentioned(isBotMentioned(bot, event) ? Boolean.TRUE : null)
                         .sentAt(event.sentAt())
                         .build())
                 .build();

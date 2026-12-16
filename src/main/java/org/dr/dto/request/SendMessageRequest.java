@@ -6,6 +6,7 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Size;
 import org.dr.model.enums.MessageType;
 
+import java.util.List;
 import java.util.Map;
 
 public record SendMessageRequest(
@@ -33,24 +34,34 @@ public record SendMessageRequest(
         String callbackData,
 
         @Size(max = 36, message = "replyToMessageId must be at most 36 characters")
-        String replyToMessageId
+        String replyToMessageId,
+
+        @Size(max = 50, message = "mentionedUserIds must contain at most 50 entries")
+        List<String> mentionedUserIds
 ) {
     /** Backwards-compatible constructor for unencrypted messages. */
     public SendMessageRequest(String content, MessageType messageType) {
-        this(content, messageType, false, null, null, null, null, null, null);
+        this(content, messageType, false, null, null, null, null, null, null, null);
     }
 
-    /** Backwards-compatible constructor without replyToMessageId. */
+    /** Backwards-compatible constructor without replyToMessageId or mentionedUserIds. */
     public SendMessageRequest(String content, MessageType messageType, Boolean isEncrypted,
                               String encryptionAlgorithm, Integer senderKeyVersion, String encryptionIv,
                               Map<String, Object> metadata, String callbackData) {
-        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, metadata, callbackData, null);
+        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, metadata, callbackData, null, null);
     }
 
-    /** Backwards-compatible constructor without metadata / callbackData / replyToMessageId. */
+    /** Backwards-compatible constructor without mentionedUserIds. */
+    public SendMessageRequest(String content, MessageType messageType, Boolean isEncrypted,
+                              String encryptionAlgorithm, Integer senderKeyVersion, String encryptionIv,
+                              Map<String, Object> metadata, String callbackData, String replyToMessageId) {
+        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, metadata, callbackData, replyToMessageId, null);
+    }
+
+    /** Backwards-compatible constructor without metadata / callbackData / replyToMessageId / mentionedUserIds. */
     public SendMessageRequest(String content, MessageType messageType, Boolean isEncrypted,
                               String encryptionAlgorithm, Integer senderKeyVersion, String encryptionIv) {
-        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, null, null, null);
+        this(content, messageType, isEncrypted, encryptionAlgorithm, senderKeyVersion, encryptionIv, null, null, null, null);
     }
 
     @AssertTrue(message = "Unencrypted message content must not exceed 16384 characters")

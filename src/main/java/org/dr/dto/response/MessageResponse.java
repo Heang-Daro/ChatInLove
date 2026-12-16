@@ -34,25 +34,26 @@ public record MessageResponse(
         String encryptionIv,
         Map<String, Object> metadata,
         List<MessageReactionResponse> reactions,
-        ReplyToMessageSummary replyToMessage
+        ReplyToMessageSummary replyToMessage,
+        List<String> mentionedUserIds
 ) {
-    /** Backwards compatible constructor without sequence id, encryption, metadata, reactions, or replyTo. */
+    /** Backwards compatible constructor without sequence id, encryption, metadata, reactions, replyTo, or mentions. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
-                editedAt, deletedAt, relatedCallId, null, false, null, null, null, null, null, null);
+                editedAt, deletedAt, relatedCallId, null, false, null, null, null, null, null, null, null);
     }
 
-    /** Backwards compatible constructor without encryption, metadata, reactions, or replyTo. */
+    /** Backwards compatible constructor without encryption, metadata, reactions, replyTo, or mentions. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId, Long sequenceId) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
-                editedAt, deletedAt, relatedCallId, sequenceId, false, null, null, null, null, null, null);
+                editedAt, deletedAt, relatedCallId, sequenceId, false, null, null, null, null, null, null, null);
     }
 
-    /** Backwards compatible constructor without reactions or replyTo. */
+    /** Backwards compatible constructor without reactions, replyTo, or mentions. */
     public MessageResponse(String id, String conversationId, String senderId, String senderUsername,
                            MessageType type, String content, boolean isRead, Instant createdAt,
                            Instant editedAt, Instant deletedAt, String relatedCallId, Long sequenceId,
@@ -60,6 +61,6 @@ public record MessageResponse(
                            String encryptionIv) {
         this(id, conversationId, senderId, senderUsername, type, content, isRead, createdAt,
                 editedAt, deletedAt, relatedCallId, sequenceId, isEncrypted, encryptionAlgorithm,
-                senderKeyVersion, encryptionIv, null, null, null);
+                senderKeyVersion, encryptionIv, null, null, null, null);
     }
 }

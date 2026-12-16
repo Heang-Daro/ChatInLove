@@ -318,6 +318,7 @@ interface MessageResponse {
   editedAt: string | null;       // ISO 8601 or null
   deletedAt: string | null;      // ISO 8601 or null (soft delete)
   relatedCallId: string | null;  // For CALL type messages
+  mentionedUserIds?: string[];   // Resolved active member IDs @mentioned in this message
 }
 ```
 
@@ -325,7 +326,8 @@ interface MessageResponse {
 
 ```typescript
 interface SendMessageRequest {
-  content: string;  // Required, max 10000 chars
+  content: string;               // Required, max 10000 chars
+  mentionedUserIds?: string[];   // Optional explicit @mentioned user/bot IDs (merged with @username tokens)
 }
 ```
 

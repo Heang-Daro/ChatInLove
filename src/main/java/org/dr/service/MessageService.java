@@ -37,9 +37,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -51,6 +54,8 @@ import java.util.stream.Collectors;
 public class MessageService {
     private static final Pattern PROTECTED_MEDIA_PATH_PATTERN =
             Pattern.compile("/api/media/files/([a-zA-Z0-9_-]{16,64})");
+    private static final Pattern MENTION_TOKEN_PATTERN =
+            Pattern.compile("@([a-zA-Z0-9_.-]+)");
 
     private final MessageRepository messageRepository;
     private final ConversationRepository conversationRepository;
@@ -191,6 +196,13 @@ public class MessageService {
         // Skip URL-format rewriting / SSRF / /files/ path sanitizer whenever isEncrypted = true
         String storedContent = encrypted ? request.content() : storageUrlService.toAbsoluteUrl(request.content());
         Map<String, Object> metadata = buildMessageMetadata(request);
+        List<String> mentionedUserIds = resolveMentionedUserIds(request, encrypted, members);
+        if (!mentionedUserIds.isEmpty()) {
+            if (metadata == null) {
+                metadata = new LinkedHashMap<>();
+            }
+            metadata.put("mentionedUserIds", mentionedUserIds);
+        }
         bindReferencedMediaObjectConversation(storedContent, metadata, senderId, conversationId);
         Message message = Message.builder()
                 .conversation(conversation)
@@ -210,12 +222,31 @@ public class MessageService {
         for (var member : members) {
             if (member.getLeftAt() == null && member.getUser() != null) {
                 String memberId = member.getUser().getId();
+                boolean isGroupHumanMention = conversation.getType() == ConversationType.GROUP
+                        && !memberId.equals(senderId)
+                        && !member.getUser().isBot()
+                        && mentionedUserIds.contains(memberId);
                 if (!member.getUser().isBot()) {
                     try {
                         messagingTemplate.convertAndSendToUser(memberId, "/queue/private", response);
                         messagingTemplate.convertAndSendToUser(memberId, "/queue/conversations", response);
                         if (sender.isBot()) {
                             messagingTemplate.convertAndSendToUser(memberId, "/queue/messages", response);
+                        }
+                        if (isGroupHumanMention) {
+                            String mentionPreview = encrypted
+                                    ? sender.getUsername() + " mentioned you"
+                                    : (storedContent != null && storedContent.length() > 140
+                                            ? storedContent.substring(0, 140)
+                                            : (storedContent != null ? storedContent : ""));
+                            messagingTemplate.convertAndSendToUser(memberId, "/queue/notifications", Map.of(
+                                    "type", "MENTION",
+                                    "conversationId", conversationId,
+                                    "messageId", message.getId(),
+                                    "senderId", senderId,
+                                    "senderUsername", sender.getUsername(),
+                                    "preview", mentionPreview
+                            ));
                         }
                     } catch (Exception e) {
                         log.warn("Could not notify user {}: {}", memberId, e.getMessage());
@@ -231,18 +262,33 @@ public class MessageService {
                     String chatName = conversation.getType() == ConversationType.GROUP && conversation.getName() != null
                             ? conversation.getName()
                             : sender.getUsername();
-                    fcmService.sendNewMessageToUserExcludingSession(
-                            memberId,
-                            conversationId,
-                            message.getId(),
-                            senderId,
-                            sender.getUsername(),
-                            chatName,
-                            encrypted,
-                            msgType,
-                            encrypted ? null : storedContent,
-                            excludedDeviceSessionId
-                    );
+                    if (isGroupHumanMention) {
+                        fcmService.sendMentionToUserExcludingSession(
+                                memberId,
+                                conversationId,
+                                message.getId(),
+                                senderId,
+                                sender.getUsername(),
+                                chatName,
+                                encrypted,
+                                msgType,
+                                encrypted ? null : storedContent,
+                                excludedDeviceSessionId
+                        );
+                    } else {
+                        fcmService.sendNewMessageToUserExcludingSession(
+                                memberId,
+                                conversationId,
+                                message.getId(),
+                                senderId,
+                                sender.getUsername(),
+                                chatName,
+                                encrypted,
+                                msgType,
+                                encrypted ? null : storedContent,
+                                excludedDeviceSessionId
+                        );
+                    }
                 }
             }
         }
@@ -295,11 +341,13 @@ public class MessageService {
                     String eventText = msgType == MessageType.TEXT
                             ? storedContent
                             : extractMetadataString(metadata, "caption", null);
+                    String botUserId = member.getUser().getId();
+                    boolean isBotMentioned = mentionedUserIds.contains(botUserId);
                     eventPublisher.publishEvent(BotIncomingMessageEvent.builder()
                             .messageId(message.getId())
                             .conversationId(conversationId)
                             .conversationType(conversation.getType())
-                            .botUserId(member.getUser().getId())
+                            .botUserId(botUserId)
                             .senderId(senderId)
                             .senderName(sender.getUsername())
                             .senderPlan(senderPlan)
@@ -312,6 +360,8 @@ public class MessageService {
                             .replyToMessageId(replyToId)
                             .replyToSenderId(replyToSenderId)
                             .callbackData(callbackData)
+                            .mentionedUserIds(mentionedUserIds.isEmpty() ? null : mentionedUserIds)
+                            .isMentioned(isBotMentioned)
                             .sentAt(message.getCreatedAt())
                             .build());
                 }
@@ -473,6 +523,7 @@ public class MessageService {
                 .metadata(message.getMetadata())
                 .reactions(reactions)
                 .replyToMessage(replyToSummary)
+                .mentionedUserIds(extractMentionedUserIds(message.getMetadata()))
                 .build();
     }
 
@@ -775,6 +826,80 @@ public class MessageService {
             if (fb instanceof Number n2) return n2.longValue();
         }
         return null;
+    }
+
+    private List<String> resolveMentionedUserIds(SendMessageRequest request,
+                                                 boolean encrypted,
+                                                 List<ConversationMember> activeMembers) {
+        if (activeMembers == null || activeMembers.isEmpty()) {
+            return List.of();
+        }
+        Set<String> activeMemberIds = new LinkedHashSet<>();
+        Map<String, String> memberIdByLowerUsername = new LinkedHashMap<>();
+        for (ConversationMember member : activeMembers) {
+            if (member.getLeftAt() == null && member.getUser() != null) {
+                String uid = member.getUser().getId();
+                activeMemberIds.add(uid);
+                if (member.getUser().getUsername() != null && !member.getUser().getUsername().isBlank()) {
+                    memberIdByLowerUsername.putIfAbsent(
+                            member.getUser().getUsername().trim().toLowerCase(Locale.ROOT),
+                            uid);
+                }
+            }
+        }
+
+        Set<String> resolved = new LinkedHashSet<>();
+        if (request.mentionedUserIds() != null) {
+            for (String rawId : request.mentionedUserIds()) {
+                if (rawId != null && !rawId.isBlank()) {
+                    String trimmed = rawId.trim();
+                    if (activeMemberIds.contains(trimmed)) {
+                        resolved.add(trimmed);
+                    }
+                }
+            }
+        }
+
+        if (!encrypted) {
+            collectMentionsFromText(request.content(), memberIdByLowerUsername, resolved);
+            if (request.metadata() != null && request.metadata().get("caption") instanceof String caption) {
+                collectMentionsFromText(caption, memberIdByLowerUsername, resolved);
+            }
+        }
+        return resolved.isEmpty() ? List.of() : List.copyOf(resolved);
+    }
+
+    private static void collectMentionsFromText(String text,
+                                                Map<String, String> memberIdByLowerUsername,
+                                                Set<String> resolved) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        Matcher matcher = MENTION_TOKEN_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String usernameKey = matcher.group(1).toLowerCase(Locale.ROOT);
+            String userId = memberIdByLowerUsername.get(usernameKey);
+            if (userId != null) {
+                resolved.add(userId);
+            }
+        }
+    }
+
+    private static List<String> extractMentionedUserIds(Map<String, Object> metadata) {
+        if (metadata == null) {
+            return List.of();
+        }
+        Object raw = metadata.get("mentionedUserIds");
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return List.of();
+        }
+        List<String> ids = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof String s && !s.isBlank()) {
+                ids.add(s.trim());
+            }
+        }
+        return ids.isEmpty() ? List.of() : List.copyOf(ids);
     }
 
     private Map<String, Object> buildMessageMetadata(SendMessageRequest request) {

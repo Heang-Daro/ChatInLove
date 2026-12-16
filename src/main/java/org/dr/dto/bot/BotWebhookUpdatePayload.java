@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Outgoing webhook update payload dispatched by {@link org.dr.service.BotDispatchService}.
@@ -30,6 +31,8 @@ public record BotWebhookUpdatePayload(
             String replyToMessageId,
             String replyToSenderId,
             String callbackData,
+            List<String> mentionedUserIds,
+            Boolean isMentioned,
             Instant sentAt
     ) {}
 

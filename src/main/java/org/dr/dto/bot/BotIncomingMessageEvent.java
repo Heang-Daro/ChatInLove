@@ -4,6 +4,7 @@ import lombok.Builder;
 import org.dr.model.enums.ConversationType;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Internal domain event emitted after a non-bot user sends a message to a conversation
@@ -28,9 +29,11 @@ public record BotIncomingMessageEvent(
         String replyToMessageId,
         String replyToSenderId,
         String callbackData,
+        List<String> mentionedUserIds,
+        Boolean isMentioned,
         Instant sentAt
 ) {
-    /** Backwards-compatible constructor without media/plan/reply fields. */
+    /** Backwards-compatible constructor without media/plan/reply/mention fields. */
     public BotIncomingMessageEvent(
             String messageId,
             String conversationId,
@@ -42,6 +45,6 @@ public record BotIncomingMessageEvent(
             String callbackData,
             Instant sentAt) {
         this(messageId, conversationId, conversationType, botUserId, senderId, senderName,
-                null, text, "TEXT", null, null, null, null, null, null, callbackData, sentAt);
+                null, text, "TEXT", null, null, null, null, null, null, callbackData, null, null, sentAt);
     }
 }

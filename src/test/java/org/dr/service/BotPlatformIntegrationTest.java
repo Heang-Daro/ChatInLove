@@ -662,6 +662,81 @@ class BotPlatformIntegrationTest {
                 .hasMessageContaining("Private bot chats do not support end-to-end encryption");
     }
 
+    @Test
+    @DisplayName("Parses @mentions in group chat, notifies human members, and triggers bot webhook even when receiveAllGroupMessages=false")
+    void groupMentionsNotifyHumansAndTriggerBotWebhook() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Mention Bot", "mention_bot", null));
+        botService.updateBotSettings(created.id(), owner,
+                new UpdateBotSettingsRequest(null, null, "https://bot.example.com/webhook", "secret-123",
+                        null, null, true, null, null, null, null, false));
+
+        org.dr.dto.response.ConversationResponse group = conversationService.createGroupConversation(
+                owner.getId(),
+                new org.dr.dto.request.CreateGroupConversationRequest(
+                        "Mention Group", "Testing @mentions", List.of(otherUser.getId()))
+        );
+        conversationService.addMembers(
+                group.id(),
+                owner.getId(),
+                new org.dr.dto.request.AddMembersRequest(List.of(created.botUserId()), null, null));
+        messagingTemplate.clear();
+        publishedBotEvents.clear();
+
+        MessageResponse sent = messageService.sendMessage(
+                group.id(),
+                owner.getId(),
+                new SendMessageRequest(
+                        "Hello @" + otherUser.getUsername() + " and @mention_bot please check!",
+                        MessageType.TEXT, false, null, null, null, null, null, null, null));
+
+        // 1. MessageResponse includes both resolved mentionedUserIds
+        assertThat(sent.mentionedUserIds()).containsExactlyInAnyOrder(otherUser.getId(), created.botUserId());
+
+        // 2. STOMP topic broadcast includes mentionedUserIds
+        assertThat(messagingTemplate.topicMessages)
+                .anySatisfy(tm -> {
+                    assertThat(tm.destination()).isEqualTo("/topic/conversations/" + group.id());
+                    assertThat(tm.payload()).isInstanceOf(MessageResponse.class);
+                    assertThat(((MessageResponse) tm.payload()).mentionedUserIds())
+                            .containsExactlyInAnyOrder(otherUser.getId(), created.botUserId());
+                });
+
+        // 3. Mentioned human member receives in-app /queue/notifications MENTION event
+        assertThat(messagingTemplate.userMessages)
+                .anySatisfy(um -> {
+                    assertThat(um.user()).isEqualTo(otherUser.getId());
+                    assertThat(um.destination()).isEqualTo("/queue/notifications");
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> notif = (Map<String, Object>) um.payload();
+                    assertThat(notif.get("type")).isEqualTo("MENTION");
+                    assertThat(notif.get("conversationId")).isEqualTo(group.id());
+                    assertThat(notif.get("messageId")).isEqualTo(sent.id());
+                });
+
+        // 4. Bot event includes isMentioned=true and triggers webhook dispatch even when receiveAllGroupMessages=false
+        assertThat(publishedBotEvents).hasSize(1);
+        BotIncomingMessageEvent botEvent = publishedBotEvents.get(0);
+        assertThat(botEvent.isMentioned()).isTrue();
+        assertThat(botEvent.mentionedUserIds()).containsExactlyInAnyOrder(otherUser.getId(), created.botUserId());
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+        mockServer.expect(requestTo("https://bot.example.com/webhook"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(BotDispatchService.WEBHOOK_SECRET_HEADER, "secret-123"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"isMentioned\":true")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(created.botUserId())))
+                .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
+
+        BotDispatchService dispatchService = new BotDispatchService(
+                botRepository, messageService, builder.build());
+        org.springframework.test.util.ReflectionTestUtils.setField(dispatchService, "allowInsecureWebhooks", true);
+        dispatchService.dispatchToBot(botEvent);
+
+        mockServer.verify();
+    }
+
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──
 
     private static class RecordingMessagingTemplate extends SimpMessagingTemplate {

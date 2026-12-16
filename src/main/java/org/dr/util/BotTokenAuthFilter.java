@@ -29,6 +29,7 @@ import java.util.Optional;
 public class BotTokenAuthFilter extends OncePerRequestFilter {
 
     public static final String BOT_API_PREFIX = "/api/bot-api/";
+    public static final String MEDIA_FILES_PREFIX = "/api/media/files/";
     public static final String BOT_TOKEN_HEADER = "X-Bot-Token";
     public static final String AUTHENTICATED_BOT_ATTR = "chatinlove.authenticatedBot";
 
@@ -39,14 +40,26 @@ public class BotTokenAuthFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String uri = request.getRequestURI();
-        if (uri == null || !uri.startsWith(BOT_API_PREFIX) || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
+        if (uri == null || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        boolean isBotApi = uri.startsWith(BOT_API_PREFIX);
+        boolean isProtectedMedia = uri.startsWith(MEDIA_FILES_PREFIX);
+        if (!isBotApi && !isProtectedMedia) {
             filterChain.doFilter(request, response);
             return;
         }
 
         String token = request.getHeader(BOT_TOKEN_HEADER);
         if (token == null || token.isBlank()) {
-            writeJsonError(response, 401, "UNAUTHORIZED", "Missing X-Bot-Token header");
+            if (isBotApi) {
+                writeJsonError(response, 401, "UNAUTHORIZED", "Missing X-Bot-Token header");
+                return;
+            }
+            // Protected media supports both user JWT (JwtFilter) and bot X-Bot-Token.
+            filterChain.doFilter(request, response);
             return;
         }
 

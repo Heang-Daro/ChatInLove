@@ -785,6 +785,20 @@ class BotPlatformIntegrationTest {
         assertThat(handoffRes.getBody()).isNotNull();
         assertThat(handoffRes.getBody().senderId()).isEqualTo(resume.botUserId());
         assertThat(handoffRes.getBody().content()).contains(otherUser.getUsername());
+
+        // 3. Repeated handoff for the same user without user reply does NOT send a duplicate DM
+        long beforeCount = messageRepository.count();
+        ResponseEntity<MessageResponse> duplicateRes = botGatewayController.handoffToOfficialBot(
+                req,
+                assistance.botToken(),
+                new BotHandoffRequest(
+                        "resume_official_bot",
+                        otherUser.getId(),
+                        userMsg.conversationId(),
+                        "ធ្វើ CV ម្ដងទៀត",
+                        null));
+        assertThat(duplicateRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(messageRepository.count()).isEqualTo(beforeCount);
     }
 
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──

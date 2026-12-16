@@ -648,6 +648,26 @@ public class MessageService {
                 new CreatePrivateConversationRequest(targetBot.getBotUser().getId())
         );
 
+        String targetBotUserId = targetBot.getBotUser().getId();
+        boolean botAlreadyMessaged = messageRepository.existsByConversationIdAndSenderId(
+                privateConv.id(), targetBotUserId);
+        if (botAlreadyMessaged) {
+            boolean userReplied = messageRepository.existsByConversationIdAndSenderId(
+                    privateConv.id(), targetUser.getId());
+            java.util.Optional<Message> latestOpt =
+                    messageRepository.findTopByConversationIdOrderByCreatedAtDesc(privateConv.id());
+            boolean recentBotHandoff = latestOpt
+                    .filter(m -> m.getSender() != null && targetBotUserId.equals(m.getSender().getId()))
+                    .filter(m -> m.getCreatedAt() != null
+                            && m.getCreatedAt().isAfter(Instant.now().minus(java.time.Duration.ofHours(12))))
+                    .isPresent();
+            if (!userReplied || recentBotHandoff) {
+                log.info("[BotHandoff] Skipping duplicate DM from @{} to user {} (userReplied={}, recentBotHandoff={})",
+                        targetBot.getBotUser().getUsername(), targetUser.getId(), userReplied, recentBotHandoff);
+                return latestOpt.map(this::toResponse).orElse(null);
+            }
+        }
+
         String trimmedGreeting = (greetingText != null && !greetingText.isBlank())
                 ? greetingText.trim()
                 : String.format(

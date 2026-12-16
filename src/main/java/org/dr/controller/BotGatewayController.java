@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.dr.dto.bot.BotChatActionRequest;
 import org.dr.dto.bot.BotEntitlementResponse;
+import org.dr.dto.bot.BotHandoffRequest;
 import org.dr.dto.bot.BotProfileResponse;
 import org.dr.dto.bot.BotSendMessageRequest;
 import org.dr.dto.bot.InlineKeyboardButtonDto;
@@ -155,6 +156,27 @@ public class BotGatewayController {
                 uploaded.originalName(),
                 file.getContentType(),
                 file.getSize()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/handoff")
+    public ResponseEntity<MessageResponse> handoffToOfficialBot(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @Valid @RequestBody BotHandoffRequest request) {
+        Bot sourceBot = resolveAuthenticatedBot(httpRequest, headerToken);
+        String cleanTargetUsername = request.targetBotUsername().trim().replaceFirst("^@", "");
+        Bot targetBot = botRepository.findByBotUsernameIgnoreCase(cleanTargetUsername)
+                .orElseThrow(() -> new org.dr.exception.ResourceNotFoundException(
+                        "Target bot not found: @" + cleanTargetUsername));
+        MessageResponse response = messageService.sendOfficialBotHandoff(
+                sourceBot,
+                targetBot,
+                request.targetUserId(),
+                request.sourceConversationId(),
+                request.userMessage(),
+                request.greetingText()
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }

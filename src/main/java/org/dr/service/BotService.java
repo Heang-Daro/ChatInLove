@@ -200,6 +200,19 @@ public class BotService {
                     .toList();
             bot.setAutoReplyRules(new ArrayList<>(normalized));
         }
+        boolean isPrivilegedBot = bot.isOfficial() || bot.isSystem() || owner.getRole() == UserRole.ADMIN;
+        if (!isPrivilegedBot) {
+            if (Boolean.TRUE.equals(request.receiveAllGroupMessages())) {
+                throw new UnauthorizedException("Only official app bots can enable receiveAllGroupMessages");
+            }
+            if (Boolean.TRUE.equals(request.allowVoice())) {
+                throw new UnauthorizedException("Only official app bots can enable voice messaging");
+            }
+            if (Boolean.TRUE.equals(request.allowCalls())) {
+                throw new UnauthorizedException("Only official app bots can enable bot calls");
+            }
+        }
+
         if (request.isActive() != null) {
             bot.setActive(request.isActive());
         }

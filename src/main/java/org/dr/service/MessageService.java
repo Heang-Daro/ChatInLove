@@ -14,6 +14,7 @@ import org.dr.exception.BotE2eeUnsupportedException;
 import org.dr.exception.E2eeRequiredException;
 import org.dr.exception.ResourceNotFoundException;
 import org.dr.exception.UnauthorizedException;
+import org.dr.model.Bot;
 import org.dr.model.Conversation;
 import org.dr.model.ConversationMember;
 import org.dr.model.Message;
@@ -602,6 +603,87 @@ public class MessageService {
 
         return sendBotMediaOrTextExcludingDevice(
                 botUserId, trimmedChatId, text, buttons, messageType, mediaUrl, fileName, mimeType, fileSize, null);
+    }
+
+    /**
+     * Executes a trusted handoff from one official app bot to another official app bot
+     * (e.g. In Love Assistance -> Resume Builder), initiating a warm direct greeting in the
+     * target user's private chat with the target bot.
+     */
+    @Transactional
+    public MessageResponse sendOfficialBotHandoff(Bot sourceBot,
+                                                  Bot targetBot,
+                                                  String targetUserId,
+                                                  String sourceConversationId,
+                                                  String userMessage,
+                                                  String greetingText) {
+        if (sourceBot == null || (!sourceBot.isOfficial() && !sourceBot.isSystem())) {
+            throw new UnauthorizedException("Only official app bots can initiate bot-to-bot handoffs");
+        }
+        if (targetBot == null || !targetBot.isActive() || (!targetBot.isOfficial() && !targetBot.isSystem())) {
+            throw new UnauthorizedException("Target bot must be an active official app bot");
+        }
+        if (sourceBot.getId().equals(targetBot.getId())) {
+            throw new IllegalArgumentException("Source and target bots must be different");
+        }
+        User targetUser = userRepository.findById(targetUserId.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Target user not found"));
+        if (targetUser.isBot()) {
+            throw new IllegalArgumentException("Cannot hand off to a bot user");
+        }
+
+        String sourceBotUserId = sourceBot.getBotUser().getId();
+        boolean sharesContext = (sourceConversationId != null && !sourceConversationId.isBlank()
+                && conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(
+                        sourceConversationId.trim(), sourceBotUserId)
+                && conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(
+                        sourceConversationId.trim(), targetUser.getId()))
+                || conversationMemberRepository.existsSharedActiveConversation(sourceBotUserId, targetUser.getId());
+        if (!sharesContext) {
+            throw new UnauthorizedException("Target user has no active conversation with the source official bot");
+        }
+
+        ConversationResponse privateConv = conversationService.getOrCreatePrivateConversation(
+                targetUser.getId(),
+                new CreatePrivateConversationRequest(targetBot.getBotUser().getId())
+        );
+
+        String trimmedGreeting = (greetingText != null && !greetingText.isBlank())
+                ? greetingText.trim()
+                : String.format(
+                        "សួស្តី %s! %s បានប្រាប់ខ្ញុំថាអ្នកកំពុងត្រូវការជំនួយផ្នែកនេះ — តើអ្នកចង់ចាប់ផ្តើមពីចំណុចណាដែរ?",
+                        targetUser.getUsername(),
+                        sourceBot.getName()
+                );
+
+        MessageResponse sent = sendBotMediaOrTextExcludingDevice(
+                targetBot.getBotUser().getId(),
+                privateConv.id(),
+                trimmedGreeting,
+                null,
+                MessageType.TEXT,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+
+        if (targetBot.getWebhookUrl() != null && !targetBot.getWebhookUrl().isBlank()
+                && userMessage != null && !userMessage.isBlank()) {
+            eventPublisher.publishEvent(BotIncomingMessageEvent.builder()
+                    .messageId(sent.id())
+                    .conversationId(privateConv.id())
+                    .conversationType(ConversationType.PRIVATE)
+                    .botUserId(targetBot.getBotUser().getId())
+                    .senderId(targetUser.getId())
+                    .senderName(targetUser.getUsername())
+                    .text(userMessage.trim())
+                    .messageType(MessageType.TEXT.name())
+                    .sentAt(Instant.now())
+                    .build());
+        }
+        return sent;
     }
 
     /**

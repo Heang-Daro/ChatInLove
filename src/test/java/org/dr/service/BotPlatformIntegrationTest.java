@@ -737,6 +737,56 @@ class BotPlatformIntegrationTest {
         mockServer.verify();
     }
 
+    @Test
+    @DisplayName("Restricts privileged bot settings to official bots and supports official bot-to-bot handoff DM")
+    void restrictsOfficialBotFeaturesAndSupportsOfficialHandoff() {
+        BotResponse userBot = botService.createBot(owner,
+                new CreateBotRequest("User Bot", "user_helper_bot", null));
+
+        // 1. Regular user bot cannot enable receiveAllGroupMessages, allowVoice, or allowCalls
+        assertThatThrownBy(() -> botService.updateBotSettings(userBot.id(), owner,
+                new UpdateBotSettingsRequest(null, null, null, null, null, null, null, null, null, null, null, true)))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("official");
+        assertThatThrownBy(() -> botService.updateBotSettings(userBot.id(), owner,
+                new UpdateBotSettingsRequest(null, null, null, null, null, null, null, null, true, null, null, null)))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("official");
+
+        // 2. Two official bots can hand off a user so the target bot sends a warm DM directly
+        BotResponse assistance = botService.createBot(owner,
+                new CreateBotRequest("Assistance Bot", "assist_official_bot", null));
+        BotResponse resume = botService.createBot(owner,
+                new CreateBotRequest("Resume Bot", "resume_official_bot", null));
+        Bot assistEntity = botRepository.findById(assistance.id()).orElseThrow();
+        assistEntity.setOfficial(true);
+        botRepository.saveAndFlush(assistEntity);
+        Bot resumeEntity = botRepository.findById(resume.id()).orElseThrow();
+        resumeEntity.setOfficial(true);
+        botRepository.saveAndFlush(resumeEntity);
+
+        // User sends a message to Assistance first
+        MessageResponse userMsg = messageService.sendPrivateMessage(
+                otherUser.getId(),
+                new CreatePrivateConversationRequest(assistance.botUserId()),
+                new SendMessageRequest("ជួយធ្វើ CV ឱ្យខ្ញុំបន្តិច", MessageType.TEXT));
+
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/bot-api/handoff");
+        ResponseEntity<MessageResponse> handoffRes = botGatewayController.handoffToOfficialBot(
+                req,
+                assistance.botToken(),
+                new BotHandoffRequest(
+                        "resume_official_bot",
+                        otherUser.getId(),
+                        userMsg.conversationId(),
+                        "ជួយធ្វើ CV ឱ្យខ្ញុំបន្តិច",
+                        null));
+        assertThat(handoffRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(handoffRes.getBody()).isNotNull();
+        assertThat(handoffRes.getBody().senderId()).isEqualTo(resume.botUserId());
+        assertThat(handoffRes.getBody().content()).contains(otherUser.getUsername());
+    }
+
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──
 
     private static class RecordingMessagingTemplate extends SimpMessagingTemplate {

@@ -100,7 +100,7 @@ export function createMyBotsView({ dashboardService, toast }) {
       const updated = await dashboardService.updateMyAdminBot(botId, payload);
       botsCache = botsCache.map((b) => (b.id === botId ? updated : b));
       renderBots(botsCache);
-      toast?.show(`បានរក្សាទុកការកំណត់សម្រាប់ @${updated.username}`, "success");
+      toast?.show(`បានរក្សាទុកការកំណត់សម្រាប់ @${updated.username}`, "ok");
     } catch (err) {
       toast?.show(err.message || "បរាជ័យក្នុងការរក្សាទុកការកំណត់ Bot", "danger");
     } finally {
@@ -138,8 +138,8 @@ export function createMyBotsView({ dashboardService, toast }) {
   return {
     id: "my-bots",
     title: "Bot របស់ខ្ញុំ (Admin)",
-    init,
+    mount: init,
     onActivate: () => loadMyBots(),
-    update: () => {}
+    render: () => {}
   };
 }

@@ -312,14 +312,15 @@
     display: none;
   }
   .mobile-tab-btn {
-    flex: 1 0 auto;
-    min-width: 64px;
+    width: auto;
+    flex: 0 0 calc((100% - 16px) / 5);
+    min-width: 60px;
     white-space: nowrap;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     gap: 3px;
-    padding: 6px 8px;
+    padding: 6px 4px;
     border-radius: 10px;
     font-size: 10.5px;
     font-weight: 600;

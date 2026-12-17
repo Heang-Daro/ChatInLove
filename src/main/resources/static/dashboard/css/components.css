@@ -509,7 +509,15 @@
   }
 }
 
-.table-wrap { overflow-x: auto; max-height: 460px; overflow-y: auto; }
+.table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  max-height: 460px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td {
   padding: 11px 16px;
@@ -1031,6 +1039,7 @@ tbody tr:last-child td { border-bottom: none; }
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 100%;
   min-height: 0;
   background: var(--bg-surface);
 }
@@ -1067,7 +1076,11 @@ tbody tr:last-child td { border-bottom: none; }
 /* Real Spreadsheet Grid */
 .db-grid-scroll {
   flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   min-height: 220px;
   background: var(--bg-canvas);
   overscroll-behavior: contain;
@@ -1309,13 +1322,16 @@ tbody tr:last-child td { border-bottom: none; }
 /* Mobile Database Studio UX (Horizontal Table Rail + Full-Height Data Grid) */
 @media (max-width: 960px) {
   .db-studio {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     height: auto;
     min-height: 0;
     max-height: none;
+    max-width: 100%;
   }
   .db-sidebar {
+    min-width: 0;
+    max-width: 100%;
     border-right: none;
     border-bottom: 1px solid var(--border-subtle);
     max-height: none;

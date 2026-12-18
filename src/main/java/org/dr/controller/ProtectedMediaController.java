@@ -146,6 +146,9 @@ public class ProtectedMediaController {
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Media object not found"));
         if (!mediaAccessService.canAccessMediaObject(principal, mediaObject)) {
+            log.warn("[ProtectedMedia] 403 Forbidden: requesterId={} (isBot={}), opaqueId={}, uploaderId={}, convId={}",
+                    principal.getId(), principal.isBot(), opaqueId,
+                    mediaObject.getUploaderId(), mediaObject.getConversationId());
             throw new org.springframework.web.server.ResponseStatusException(
                     HttpStatus.FORBIDDEN, "Access denied to this media object");
         }
@@ -195,8 +198,13 @@ public class ProtectedMediaController {
         }
 
         reqSpec.exchange((req, res) -> {
+            int statusCode = res.getStatusCode().value();
+            if (statusCode >= 400) {
+                log.warn("[ProtectedMedia] Supabase returned HTTP {} for opaqueId={}, storageKey={}",
+                        statusCode, opaqueId, mediaObject.getStorageKey());
+            }
             HttpHeaders secHeaders = buildSecurityHeaders(mediaObject, opaqueId);
-            servletResponse.setStatus(res.getStatusCode().value());
+            servletResponse.setStatus(statusCode);
             secHeaders.forEach((k, vals) -> {
                 for (String v : vals) {
                     servletResponse.addHeader(k, v);

@@ -319,12 +319,14 @@ public class MessageService {
         if (!sender.isBot() && !encrypted && msgType != MessageType.CALL && msgType != MessageType.SYSTEM) {
             String callbackData = extractCallbackData(request, metadata);
             String replyToId = extractMetadataString(metadata, "replyToMessageId", null);
-            String replyToSenderId = null;
-            if (replyToId != null) {
-                replyToSenderId = messageRepository.findById(replyToId)
-                        .map(m -> m.getSender() != null ? m.getSender().getId() : null)
-                        .orElse(null);
-            }
+            Message replyToEntity = (replyToId != null)
+                    ? messageRepository.findById(replyToId).orElse(null)
+                    : null;
+            String replyToSenderId = (replyToEntity != null && replyToEntity.getSender() != null)
+                    ? replyToEntity.getSender().getId()
+                    : null;
+            BotIncomingMessageEvent.ReplyToMessageContext replyToContext =
+                    buildBotReplyToContext(replyToEntity, conversationId);
 
             for (var member : members) {
                 if (member.getLeftAt() == null
@@ -360,6 +362,7 @@ public class MessageService {
                             .fileSize(eventFileSize)
                             .replyToMessageId(replyToId)
                             .replyToSenderId(replyToSenderId)
+                            .replyToMessage(replyToContext)
                             .callbackData(callbackData)
                             .mentionedUserIds(mentionedUserIds.isEmpty() ? null : mentionedUserIds)
                             .isMentioned(isBotMentioned)
@@ -895,6 +898,33 @@ public class MessageService {
                 null
         );
         return sendMessageInternal(targetConversationId, botUserId, req, excludedDeviceSessionId);
+    }
+
+    private static BotIncomingMessageEvent.ReplyToMessageContext buildBotReplyToContext(
+            Message replyMsg, String expectedConversationId) {
+        if (replyMsg == null
+                || replyMsg.getDeletedAt() != null
+                || replyMsg.isEncrypted()
+                || replyMsg.getConversation() == null
+                || !expectedConversationId.equals(replyMsg.getConversation().getId())) {
+            return null;
+        }
+        MessageType replyType = replyMsg.getType();
+        Map<String, Object> replyMeta = replyMsg.getMetadata();
+        String replyText = (replyType == null || replyType == MessageType.TEXT)
+                ? replyMsg.getContent()
+                : extractMetadataString(replyMeta, "caption", null);
+        return BotIncomingMessageEvent.ReplyToMessageContext.builder()
+                .messageId(replyMsg.getId())
+                .senderId(replyMsg.getSender() != null ? replyMsg.getSender().getId() : null)
+                .senderName(replyMsg.getSender() != null ? replyMsg.getSender().getUsername() : null)
+                .text(replyText)
+                .messageType(replyType != null ? replyType.name() : null)
+                .fileUrl(extractInboundFileUrl(replyType, replyMsg.getContent(), replyMeta))
+                .fileName(extractMetadataString(replyMeta, "fileName", "originalName"))
+                .mimeType(extractMetadataString(replyMeta, "mimeType", "contentType"))
+                .fileSize(extractMetadataLong(replyMeta, "fileSize", "size"))
+                .build();
     }
 
     private static String extractInboundFileUrl(MessageType msgType, String storedContent, Map<String, Object> metadata) {

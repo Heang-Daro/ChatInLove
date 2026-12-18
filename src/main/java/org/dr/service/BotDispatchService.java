@@ -147,6 +147,24 @@ public class BotDispatchService {
         }
     }
 
+    private static BotWebhookUpdatePayload.WebhookReplyToMessage toWebhookReplyToMessage(
+            BotIncomingMessageEvent.ReplyToMessageContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        return BotWebhookUpdatePayload.WebhookReplyToMessage.builder()
+                .messageId(ctx.messageId())
+                .senderId(ctx.senderId())
+                .senderName(ctx.senderName())
+                .text(ctx.text())
+                .messageType(ctx.messageType())
+                .fileUrl(ctx.fileUrl())
+                .fileName(ctx.fileName())
+                .mimeType(ctx.mimeType())
+                .fileSize(ctx.fileSize())
+                .build();
+    }
+
     private static boolean isBotMentioned(Bot bot, BotIncomingMessageEvent event) {
         if (Boolean.TRUE.equals(event.isMentioned())) {
             return true;
@@ -184,6 +202,7 @@ public class BotDispatchService {
                         .fileSize(event.fileSize())
                         .replyToMessageId(event.replyToMessageId())
                         .replyToSenderId(event.replyToSenderId())
+                        .replyToMessage(toWebhookReplyToMessage(event.replyToMessage()))
                         .callbackData(event.callbackData())
                         .mentionedUserIds(event.mentionedUserIds() != null && !event.mentionedUserIds().isEmpty()
                                 ? event.mentionedUserIds()

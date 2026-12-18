@@ -30,10 +30,25 @@ public record BotWebhookUpdatePayload(
             Long fileSize,
             String replyToMessageId,
             String replyToSenderId,
+            WebhookReplyToMessage replyToMessage,
             String callbackData,
             List<String> mentionedUserIds,
             Boolean isMentioned,
             Instant sentAt
+    ) {}
+
+    @Builder
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record WebhookReplyToMessage(
+            String messageId,
+            String senderId,
+            String senderName,
+            String text,
+            String messageType,
+            String fileUrl,
+            String fileName,
+            String mimeType,
+            Long fileSize
     ) {}
 
     @Builder

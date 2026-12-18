@@ -801,6 +801,81 @@ class BotPlatformIntegrationTest {
         assertThat(messageRepository.count()).isEqualTo(beforeCount);
     }
 
+    @Test
+    @DisplayName("Replying to a file or text message includes replyToMessage context in BotIncomingMessageEvent and webhook payload")
+    void replyToFileMessageIncludesReplyToMessageContextInWebhook() {
+        BotResponse created = botService.createBot(owner,
+                new CreateBotRequest("Reply Context Bot", "reply_ctx_bot", null));
+        botService.updateBotSettings(created.id(), owner, new UpdateBotSettingsRequest(
+                null, null, "https://hooks.example-bot.test/reply", "reply-secret",
+                null, null, true));
+        entityManager.flush();
+
+        // 1. User sends a FILE message first
+        MessageResponse fileMsg = messageService.sendPrivateMessage(
+                otherUser.getId(),
+                new CreatePrivateConversationRequest(created.botUserId()),
+                new SendMessageRequest(
+                        "/api/media/stream/4e250787bebf454094065cdd963ae1b1",
+                        MessageType.FILE,
+                        false,
+                        null, null, null,
+                        Map.of(
+                                "fileName", "cv.pdf",
+                                "mimeType", "application/pdf",
+                                "fileSize", 1024L
+                        ),
+                        null));
+
+        publishedBotEvents.clear();
+
+        // 2. User replies to that FILE message with "👍"
+        MessageResponse replyMsg = messageService.sendMessage(
+                fileMsg.conversationId(),
+                otherUser.getId(),
+                new SendMessageRequest(
+                        "👍",
+                        MessageType.TEXT,
+                        false,
+                        null, null, null, null, null,
+                        fileMsg.id()));
+
+        assertThat(publishedBotEvents).hasSize(1);
+        BotIncomingMessageEvent event = publishedBotEvents.get(0);
+        assertThat(event.replyToMessageId()).isEqualTo(fileMsg.id());
+        assertThat(event.replyToSenderId()).isEqualTo(otherUser.getId());
+        assertThat(event.replyToMessage()).isNotNull();
+        assertThat(event.replyToMessage().messageId()).isEqualTo(fileMsg.id());
+        assertThat(event.replyToMessage().senderId()).isEqualTo(otherUser.getId());
+        assertThat(event.replyToMessage().senderName()).isEqualTo("bob");
+        assertThat(event.replyToMessage().messageType()).isEqualTo("FILE");
+        assertThat(event.replyToMessage().fileUrl()).isEqualTo("/api/media/stream/4e250787bebf454094065cdd963ae1b1");
+        assertThat(event.replyToMessage().fileName()).isEqualTo("cv.pdf");
+        assertThat(event.replyToMessage().mimeType()).isEqualTo("application/pdf");
+        assertThat(event.replyToMessage().fileSize()).isEqualTo(1024L);
+
+        // 3. Verify webhook JSON includes message.replyToMessage
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+        mockServer.expect(requestTo("https://hooks.example-bot.test/reply"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(BotDispatchService.WEBHOOK_SECRET_HEADER, "reply-secret"))
+                .andExpect(jsonPath("$.message.messageId").value(replyMsg.id()))
+                .andExpect(jsonPath("$.message.text").value("👍"))
+                .andExpect(jsonPath("$.message.replyToMessageId").value(fileMsg.id()))
+                .andExpect(jsonPath("$.message.replyToMessage.messageId").value(fileMsg.id()))
+                .andExpect(jsonPath("$.message.replyToMessage.messageType").value("FILE"))
+                .andExpect(jsonPath("$.message.replyToMessage.fileUrl").value("/api/media/stream/4e250787bebf454094065cdd963ae1b1"))
+                .andExpect(jsonPath("$.message.replyToMessage.fileName").value("cv.pdf"))
+                .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
+
+        BotDispatchService dispatchService = new BotDispatchService(
+                botRepository, messageService, builder.build());
+        org.springframework.test.util.ReflectionTestUtils.setField(dispatchService, "allowInsecureWebhooks", true);
+        dispatchService.dispatchToBot(event);
+        mockServer.verify();
+    }
+
     // ── Minimal recording STOMP template (avoids Mockito ByteBuddy agent dependency) ──
 
     private static class RecordingMessagingTemplate extends SimpMessagingTemplate {

@@ -28,6 +28,7 @@ public record BotIncomingMessageEvent(
         Long fileSize,
         String replyToMessageId,
         String replyToSenderId,
+        ReplyToMessageContext replyToMessage,
         String callbackData,
         List<String> mentionedUserIds,
         Boolean isMentioned,
@@ -45,6 +46,19 @@ public record BotIncomingMessageEvent(
             String callbackData,
             Instant sentAt) {
         this(messageId, conversationId, conversationType, botUserId, senderId, senderName,
-                null, text, "TEXT", null, null, null, null, null, null, callbackData, null, null, sentAt);
+                null, text, "TEXT", null, null, null, null, null, null, null, callbackData, null, null, sentAt);
     }
+
+    @Builder
+    public record ReplyToMessageContext(
+            String messageId,
+            String senderId,
+            String senderName,
+            String text,
+            String messageType,
+            String fileUrl,
+            String fileName,
+            String mimeType,
+            Long fileSize
+    ) {}
 }

@@ -1089,6 +1089,17 @@ public class MessageService {
                 attachConversationIfUnboundOwner(matcher.group(1), senderId, conversationId);
             }
         }
+        if (metadata != null) {
+            for (String key : List.of("fileUrl", "url")) {
+                if (metadata.get(key) instanceof String metaUrl
+                        && metaUrl.contains(MediaAccessService.MEDIA_FILES_PATH_PREFIX)) {
+                    Matcher matcher = PROTECTED_MEDIA_PATH_PATTERN.matcher(metaUrl);
+                    while (matcher.find()) {
+                        attachConversationIfUnboundOwner(matcher.group(1), senderId, conversationId);
+                    }
+                }
+            }
+        }
     }
 
     /**

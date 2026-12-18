@@ -1,0 +1,12 @@
+{
+  "name": "inlove-bridge",
+  "version": "1.0.0",
+  "description": "Local directory bridge CLI for ChatInLove In Love Assistance",
+  "type": "module",
+  "bin": {
+    "inlove-bridge": "./index.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

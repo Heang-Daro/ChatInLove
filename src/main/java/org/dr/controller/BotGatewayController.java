@@ -16,8 +16,11 @@ import org.dr.dto.response.MessageResponse;
 import org.dr.exception.InvalidCredentialsException;
 import org.dr.exception.UnauthorizedException;
 import org.dr.model.Bot;
+import org.dr.model.MediaUploadSession;
 import org.dr.model.enums.MessageType;
 import org.dr.repository.BotRepository;
+import org.dr.repository.ConversationMemberRepository;
+import org.dr.repository.MediaUploadSessionRepository;
 import org.dr.service.BotEntitlementService;
 import org.dr.service.BotService;
 import org.dr.service.FileService;
@@ -26,7 +29,11 @@ import org.dr.service.integration.CodeBridgeService;
 import org.dr.service.integration.GitHubIntegrationService;
 import org.dr.util.BotTokenAuthFilter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -53,6 +60,12 @@ public class BotGatewayController {
 
     @Autowired(required = false)
     private CodeBridgeService codeBridgeService;
+
+    @Autowired(required = false)
+    private MediaUploadSessionRepository mediaUploadSessionRepository;
+
+    @Autowired(required = false)
+    private ConversationMemberRepository conversationMemberRepository;
 
     @Autowired
     public BotGatewayController(BotRepository botRepository,
@@ -291,6 +304,53 @@ public class BotGatewayController {
             @Valid @RequestBody CodeBridgeExecRequest request) {
         Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
         return ResponseEntity.ok(codeBridgeService.executeBotCommand(bot, userId, request));
+    }
+
+    /**
+     * Full-file download for unencrypted chunked uploads ({@code /api/media/stream/{uploadId}})
+     * so bots receive the entire file instead of a 1MB 206 Partial Content slice.
+     */
+    @GetMapping("/media/stream/{uploadId}")
+    public ResponseEntity<Resource> downloadStreamMediaForBot(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String uploadId) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        if (mediaUploadSessionRepository == null || conversationMemberRepository == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
+        MediaUploadSession session = mediaUploadSessionRepository.findById(uploadId)
+                .orElseThrow(() -> new org.dr.exception.ResourceNotFoundException("Media session not found: " + uploadId));
+        if (session.isEncrypted()) {
+            throw new UnauthorizedException("Bots cannot download encrypted media blobs");
+        }
+        String botUserId = bot.getBotUser().getId();
+        boolean allowed = botUserId.equals(session.getUploaderId())
+                || (session.getConversationId() != null && !session.getConversationId().isBlank()
+                    && conversationMemberRepository.existsByConversationIdAndUserIdAndLeftAtIsNull(
+                            session.getConversationId(), botUserId))
+                || conversationMemberRepository.existsSharedActiveConversation(session.getUploaderId(), botUserId);
+        if (!allowed) {
+            throw new UnauthorizedException("Bot does not share an active conversation with the media uploader");
+        }
+        if (session.getFinalFilePath() == null) {
+            return ResponseEntity.notFound().build();
+        }
+        java.io.File file = new java.io.File(session.getFinalFilePath());
+        if (!file.exists() || !file.isFile()) {
+            return ResponseEntity.notFound().build();
+        }
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(session.getMimeType());
+        } catch (Exception e) {
+            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .contentLength(file.length())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + session.getFileName() + "\"")
+                .body(new FileSystemResource(file));
     }
 
     private List<List<InlineKeyboardButtonDto>> parseButtons(String buttonsJson) {

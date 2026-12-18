@@ -11,6 +11,7 @@ import org.dr.dto.bot.BotHandoffRequest;
 import org.dr.dto.bot.BotProfileResponse;
 import org.dr.dto.bot.BotSendMessageRequest;
 import org.dr.dto.bot.InlineKeyboardButtonDto;
+import org.dr.dto.integration.*;
 import org.dr.dto.response.MessageResponse;
 import org.dr.exception.InvalidCredentialsException;
 import org.dr.exception.UnauthorizedException;
@@ -21,6 +22,8 @@ import org.dr.service.BotEntitlementService;
 import org.dr.service.BotService;
 import org.dr.service.FileService;
 import org.dr.service.MessageService;
+import org.dr.service.integration.CodeBridgeService;
+import org.dr.service.integration.GitHubIntegrationService;
 import org.dr.util.BotTokenAuthFilter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -44,6 +47,12 @@ public class BotGatewayController {
     private final FileService fileService;
     private final BotEntitlementService botEntitlementService;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private GitHubIntegrationService gitHubIntegrationService;
+
+    @Autowired(required = false)
+    private CodeBridgeService codeBridgeService;
 
     @Autowired
     public BotGatewayController(BotRepository botRepository,
@@ -197,6 +206,91 @@ public class BotGatewayController {
             @PathVariable String userId) {
         Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
         return ResponseEntity.ok(botEntitlementService.consumeQuota(bot, userId));
+    }
+
+    // ── Official Bot User Integrations: GitHub & Local Code Bridge ─────────────
+
+    @GetMapping("/users/{userId}/github/status")
+    public ResponseEntity<GitHubConnectionStatusResponse> getUserGitHubStatus(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(gitHubIntegrationService.getBotUserStatus(bot, userId));
+    }
+
+    @GetMapping("/users/{userId}/github/repos")
+    public ResponseEntity<List<java.util.Map<String, Object>>> listUserGitHubRepos(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId,
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "perPage", defaultValue = "30") int perPage) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(gitHubIntegrationService.listUserRepos(bot, userId, page, perPage));
+    }
+
+    @GetMapping("/users/{userId}/github/contents")
+    public ResponseEntity<Object> getUserGitHubContents(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId,
+            @RequestParam("owner") String owner,
+            @RequestParam("repo") String repo,
+            @RequestParam(value = "path", defaultValue = "") String path,
+            @RequestParam(value = "ref", required = false) String ref) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(gitHubIntegrationService.getRepoContents(bot, userId, owner, repo, path, ref));
+    }
+
+    @PutMapping("/users/{userId}/github/contents")
+    public ResponseEntity<java.util.Map<String, Object>> commitUserGitHubFile(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId,
+            @Valid @RequestBody GitHubCommitFileRequest request) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(gitHubIntegrationService.commitRepoFile(bot, userId, request));
+    }
+
+    @PostMapping("/users/{userId}/github/pulls")
+    public ResponseEntity<java.util.Map<String, Object>> createUserGitHubPullRequest(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId,
+            @Valid @RequestBody GitHubCreatePrRequest request) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(gitHubIntegrationService.createPullRequest(bot, userId, request));
+    }
+
+    @PostMapping("/users/{userId}/code-bridge/pair")
+    public ResponseEntity<CodeBridgeStatusResponse> pairUserCodeBridge(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId,
+            @Valid @RequestBody CodeBridgePairRequest request) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(codeBridgeService.pairFromBot(bot, userId, request.pairingCode()));
+    }
+
+    @GetMapping("/users/{userId}/code-bridge/status")
+    public ResponseEntity<List<CodeBridgeStatusResponse>> listUserCodeBridges(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(codeBridgeService.listUserBridgesForBot(bot, userId));
+    }
+
+    @PostMapping("/users/{userId}/code-bridge/exec")
+    public ResponseEntity<java.util.Map<String, Object>> execUserCodeBridge(
+            HttpServletRequest httpRequest,
+            @RequestHeader(value = BotTokenAuthFilter.BOT_TOKEN_HEADER, required = false) String headerToken,
+            @PathVariable String userId,
+            @Valid @RequestBody CodeBridgeExecRequest request) {
+        Bot bot = resolveAuthenticatedBot(httpRequest, headerToken);
+        return ResponseEntity.ok(codeBridgeService.executeBotCommand(bot, userId, request));
     }
 
     private List<List<InlineKeyboardButtonDto>> parseButtons(String buttonsJson) {

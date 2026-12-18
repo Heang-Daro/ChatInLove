@@ -45,6 +45,8 @@ public class JwtFilter extends OncePerRequestFilter {
         if (request.getRequestURI() != null
                 && (request.getRequestURI().startsWith(WS_HANDSHAKE_PATH)
                 || request.getRequestURI().startsWith(BotTokenAuthFilter.BOT_API_PREFIX)
+                || request.getRequestURI().startsWith("/api/code-bridge/")
+                || request.getRequestURI().startsWith("/api/integrations/github/callback")
                 || request.getRequestURI().startsWith("/api/public/profiles/shared/"))) {
             filterChain.doFilter(request, response);
             return;

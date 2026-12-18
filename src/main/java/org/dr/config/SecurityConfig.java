@@ -167,9 +167,10 @@ public class SecurityConfig {
             )
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico", "/api/auth/oauth-config", "/api/public/profiles/shared/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/health", "/", "/dashboard", "/dashboard/**", "/favicon.ico", "/api/auth/oauth-config", "/api/public/profiles/shared/**", "/api/integrations/github/callback").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/google").permitAll()
                 .requestMatchers("/api/bot-api/**").permitAll()
+                .requestMatchers("/api/code-bridge/**").permitAll()
                 .requestMatchers("/error", "/ws/**", "/chat", "/uploads/**").permitAll()
                 .requestMatchers("/storage/v1/object/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/media/stream/**", "/api/media/hls/**").permitAll()
